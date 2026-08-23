@@ -21,8 +21,12 @@ const server = express();
 server.set("trust proxy", 1); // Adjust according to your proxy setup
 
 // Configure CORS
+const allowedClients = process.env.ALLOWED_CLIENTS
+  ? process.env.ALLOWED_CLIENTS.split(",")
+  : ["http://localhost:3000", "http://localhost:5173", "http://localhost:8081"];
+
 const corsOptions = {
-  origin: process.env.ALLOWED_CLIENTS.split(","),
+  origin: allowedClients,
   optionsSuccessStatus: 200, // some legacy browsers (IE11, various SmartTVs) choke on 204
 };
 server.use(cors(corsOptions));
