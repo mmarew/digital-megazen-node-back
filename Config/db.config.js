@@ -3,6 +3,7 @@ require("dotenv").config();
 
 let pool = mysql2.createPool({
   host: process.env.host,
+  port: Number(process.env.dbPort) || 3306,
   user: process.env.user,
   password: process.env.password,
   database: process.env.database,

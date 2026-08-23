@@ -83,8 +83,8 @@ let ViewTransactionsController = async (req, res) => {
     await require("../Services/Transaction.service").ViewTransactions(req.body);
   res.json(Result);
 };
-let updateTransactionsController = (req, res) => {
-  let Result = require("../Services/Transaction.service").updateTransactions(
+let updateTransactionsController = async (req, res) => {
+  let Result = await require("../Services/Transaction.service").updateTransactions(
     req.body
   );
   res.json(Result);

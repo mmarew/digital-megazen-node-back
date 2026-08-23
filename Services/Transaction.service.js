@@ -436,6 +436,321 @@ let getBusinessTransactions = async (body, query) => {
   let [eachResult] = await pool.query(selcetEachInfo);
   return { data: eachResult };
 };
+
+// ── Batch ("Total") registration: one call registers many products for one
+//    date. Payload carries shared {token, businessId, userID, dates,
+//    ProductsList[]} plus per-product dynamic keys:
+//    salesQuantity<id>, purchaseQty<id>, wrickageQty<id>, Description<id>,
+//    creditDueDate<id>, salesTypeValues<id>, creditSalesQty<id>.
+let registerTransaction = async (body) => {
+  try {
+    let { businessId, dates, ProductsList, userID, selectedDate } = body;
+
+    const transactionDate = DateFormatter(dates || selectedDate);
+    if (!businessId || !transactionDate) {
+      return {
+        Message: "Error",
+        Error: "businessId and dates are required",
+      };
+    }
+
+    const products = Array.isArray(ProductsList)
+      ? ProductsList
+      : JSON.parse(ProductsList || "[]");
+
+    const previouslyRegisteredData = [];
+    const sqlToCheckExisting = `SELECT dailySalesId FROM dailyTransaction WHERE businessId = ? AND ProductId = ? AND registeredTimeDaily = ?`;
+    const sqlToInsert = `INSERT INTO dailyTransaction (mainProductId,purchaseQty,salesQty,creditsalesQty,brokenQty,salesTypeValues,creditPaymentDate,businessId,ProductId,Description,registeredTimeDaily,itemDetailInfo,registeredBy,inventoryItem,unitPrice,unitCost) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+
+    let insertedCount = 0;
+    for (const product of products) {
+      const ProductId = product.ProductId;
+      const num = (key) => Number(body[`${key}${ProductId}`] ?? 0) || 0;
+
+      let salesQty = num("salesQuantity");
+      let creditsalesQty = num("creditSalesQty");
+      const salesTypeValues = body[`salesTypeValues${ProductId}`];
+      // Credit sales live in their own column, mirroring the single-item flow
+      if (salesTypeValues === "On credit" && !creditsalesQty) {
+        creditsalesQty = salesQty;
+        salesQty = 0;
+      }
+      const purchaseQty = num("purchaseQty");
+      const brokenQty = num("wrickageQty");
+      const Description = body[`Description${ProductId}`];
+      const creditPaymentDate =
+        body[`creditDueDate${ProductId}`] || "1900-01-01";
+
+      const [existing] = await pool.query(sqlToCheckExisting, [
+        businessId,
+        ProductId,
+        transactionDate,
+      ]);
+      if (existing.length > 0) {
+        previouslyRegisteredData.push({
+          ProductId,
+          dailySalesId: existing[0].dailySalesId,
+        });
+        continue;
+      }
+
+      const mainProductId = product.mainProductId || ProductId;
+      const [inventoryData] = await pool.query(
+        `select * from dailyTransaction where registeredTimeDaily<=? and mainProductId=? and businessId=? order by registeredTimeDaily DESC,dailySalesId DESC limit 1`,
+        [transactionDate, mainProductId, businessId]
+      );
+      let inventoryItem =
+        inventoryData.length > 0 ? inventoryData[0].inventoryItem : 0;
+      inventoryItem =
+        Number(inventoryItem) +
+        purchaseQty -
+        salesQty -
+        creditsalesQty -
+        brokenQty;
+
+      const [insertResult] = await pool.query(sqlToInsert, [
+        mainProductId,
+        purchaseQty,
+        salesQty,
+        creditsalesQty,
+        brokenQty,
+        salesTypeValues,
+        creditPaymentDate,
+        businessId,
+        ProductId,
+        Description,
+        transactionDate,
+        JSON.stringify({
+          registrationSource: "Total",
+          productName: product.productName,
+          productsUnitPrice: product.productsUnitPrice,
+          productsUnitCost: product.productsUnitCost,
+        }),
+        userID,
+        inventoryItem,
+        product.productsUnitPrice ?? 0,
+        product.productsUnitCost ?? 0,
+      ]);
+
+      await updateNextInventory({
+        dailySalesId: insertResult.insertId,
+        mainProductId,
+        businessId,
+        inventoryItem,
+        userID,
+        ProductId,
+        registeredTimeDaily: transactionDate,
+      });
+      insertedCount++;
+    }
+
+    if (insertedCount === 0 && previouslyRegisteredData.length > 0) {
+      return {
+        Message: "Error",
+        data: "This is already registered",
+        previouslyRegisteredData,
+      };
+    }
+    return {
+      Message: "Success",
+      data: "data is registered successfully",
+      previouslyRegisteredData,
+    };
+  } catch (error) {
+    console.log("error in registerTransaction", error);
+    return { Message: "Error", Error: error.message };
+  }
+};
+
+// ── Today's sales/purchase rows + expense transactions for one business.
+//    Accepts businessName (web client) or businessId; resolves either.
+let ViewTransactions = async (body) => {
+  try {
+    let { businessName, businessId } = body;
+
+    if (!businessId && businessName) {
+      const [businessRows] = await pool.query(
+        `SELECT BusinessID FROM Business WHERE BusinessName = ? LIMIT 1`,
+        [businessName]
+      );
+      if (businessRows.length === 0) {
+        return { Message: "Error", Error: "business not found" };
+      }
+      businessId = businessRows[0].BusinessID;
+    }
+    if (!businessId) {
+      return {
+        Message: "Error",
+        Error: "businessName or businessId required",
+      };
+    }
+
+    const today = DateFormatter(new Date());
+    const [salesTransaction] = await pool.query(
+      `SELECT dt.*, bp.productsUnitPrice, bp.productsUnitCost, bp.productName
+       FROM dailyTransaction AS dt
+       JOIN products AS bp ON bp.ProductId = dt.ProductId
+       WHERE dt.businessId = ? AND dt.registeredTimeDaily = ?`,
+      [businessId, today]
+    );
+    const [expenseTransaction] = await pool.query(
+      `SELECT * FROM expenses WHERE businessId = ? AND costRegisteredDate = ?`,
+      [businessId, today]
+    );
+
+    return { Message: "Success", salesTransaction, expenseTransaction };
+  } catch (error) {
+    console.log("error in ViewTransactions", error);
+    return { Message: "Error", Error: error.message };
+  }
+};
+
+// ── Update editable fields of a single transaction row. Id comes in as
+//    trasactionId (web client typo) or dailySalesId. Returns fresh row(s)
+//    with a registrationDate alias because the web client reformats it.
+const UPDATABLE_TRANSACTION_FIELDS = [
+  "purchaseQty",
+  "salesQty",
+  "creditsalesQty",
+  "brokenQty",
+  "unitPrice",
+  "unitCost",
+  "Description",
+  "salesTypeValues",
+  "creditPaymentDate",
+];
+
+let updateTransactions = async (body) => {
+  try {
+    const dailySalesId = body.trasactionId || body.dailySalesId;
+    if (!dailySalesId) {
+      return {
+        Message: "Error",
+        Error: "trasactionId or dailySalesId required",
+      };
+    }
+
+    const [existingRows] = await pool.query(
+      `SELECT * FROM dailyTransaction WHERE dailySalesId = ?`,
+      [dailySalesId]
+    );
+    if (existingRows.length === 0) {
+      return { Message: "Error", Error: "transaction not found" };
+    }
+    const existing = existingRows[0];
+
+    const setClauses = [];
+    const values = [];
+    for (const field of UPDATABLE_TRANSACTION_FIELDS) {
+      if (
+        body[field] !== undefined &&
+        body[field] !== null &&
+        body[field] !== ""
+      ) {
+        setClauses.push(`${field} = ?`);
+        values.push(body[field]);
+      }
+    }
+    const newDate = body.registeredTimeDaily || body.date || body.registrationDate;
+    if (newDate) {
+      setClauses.push(`registeredTimeDaily = ?`);
+      values.push(DateFormatter(newDate));
+    }
+
+    if (setClauses.length > 0) {
+      const updateQuery = `UPDATE dailyTransaction SET ${setClauses.join(
+        ", "
+      )} WHERE dailySalesId = ?`;
+      values.push(dailySalesId);
+      await pool.query(updateQuery, values);
+    }
+
+    const [updatedRows] = await pool.query(
+      `SELECT * FROM dailyTransaction WHERE dailySalesId = ?`,
+      [dailySalesId]
+    );
+    const updated = updatedRows[0];
+    const qtyChanged =
+      Number(existing.purchaseQty) !== Number(updated.purchaseQty) ||
+      Number(existing.salesQty) !== Number(updated.salesQty) ||
+      Number(existing.creditsalesQty) !== Number(updated.creditsalesQty) ||
+      Number(existing.brokenQty) !== Number(updated.brokenQty);
+
+    if (qtyChanged) {
+      const [prevInventory] = await getPreviousDayInventory(
+        dailySalesId,
+        updated.mainProductId || updated.ProductId,
+        updated.businessId,
+        updated.registeredTimeDaily
+      );
+      const recomputedInventory =
+        Number(prevInventory === undefined ? 0 : prevInventory) +
+        Number(updated.purchaseQty) -
+        Number(updated.salesQty) -
+        Number(updated.creditsalesQty) -
+        Number(updated.brokenQty);
+      await pool.query(
+        `UPDATE dailyTransaction SET inventoryItem=? WHERE dailySalesId=?`,
+        [recomputedInventory, dailySalesId]
+      );
+      await updateNextInventory({
+        dailySalesId,
+        mainProductId: updated.mainProductId || updated.ProductId,
+        businessId: updated.businessId,
+        inventoryItem: recomputedInventory,
+        userID: body.userID,
+        ProductId: updated.ProductId,
+        registeredTimeDaily: updated.registeredTimeDaily,
+      });
+      const [refreshed] = await pool.query(
+        `SELECT * FROM dailyTransaction WHERE dailySalesId = ?`,
+        [dailySalesId]
+      );
+      refreshed[0].registrationDate = refreshed[0].registeredTimeDaily;
+      return { Message: "Success", data: refreshed };
+    }
+
+    updated.registrationDate = updated.registeredTimeDaily;
+    return { Message: "Success", data: [updated] };
+  } catch (error) {
+    console.log("error in updateTransactions", error);
+    return { Message: "Error", Error: error.message };
+  }
+};
+
+// ── Transactions of ONE product inside a date range (query params).
+let getSingleItemsTransaction = async (body, query) => {
+  try {
+    const { businessId, ProductId, productId, fromDate, toDate } = query;
+    const targetProductId = ProductId || productId;
+    if (!businessId || !targetProductId || !fromDate || !toDate) {
+      return {
+        Message: "Error",
+        Error: "businessId, ProductId, fromDate and toDate are required",
+      };
+    }
+    const [rows] = await pool.query(
+      `SELECT dt.*, bp.productName, ut.employeeName AS registeredByName
+       FROM dailyTransaction AS dt
+       JOIN products AS bp ON bp.ProductId = dt.ProductId
+       JOIN usersTable AS ut ON ut.userId = dt.registeredBy
+       WHERE dt.businessId = ? AND dt.ProductId = ?
+         AND dt.registeredTimeDaily BETWEEN ? AND ?
+       ORDER BY dt.registeredTimeDaily ASC, dt.dailySalesId ASC`,
+      [
+        businessId,
+        targetProductId,
+        DateFormatter(fromDate),
+        DateFormatter(toDate),
+      ]
+    );
+    return { Message: "Success", data: rows };
+  } catch (error) {
+    console.log("error in getSingleItemsTransaction", error);
+    return { Message: "Error", Error: error.message };
+  }
+};
+
 module.exports = {
   getBusinessTransactions,
   getMultipleItemsTransaction,
@@ -443,4 +758,11 @@ module.exports = {
   registerSinglesalesTransaction,
   getDailyTransaction,
   deleteTransactions,
+  registerTransaction,
+  ViewTransactions,
+  updateTransactions,
+  getSingleItemsTransaction,
+  // deleteSales_purchase shares the exact semantics of deleteTransactions —
+  // exposed under its route's name to avoid duplicating inventory logic.
+  deleteSalesPurchase: deleteTransactions,
 };

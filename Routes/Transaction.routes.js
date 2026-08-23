@@ -8,10 +8,9 @@ const {
   authMiddlewareIsAdmin,
 } = require("../middleware/Auth");
 const {
-  registerSingleSalesTransaction,
-  getDailyTransaction,
+  registerSingleSalesTransaction: registerSingleSalesTransactionController,
+  getDailyTransaction: getDailyTransactionController,
   deleteDailyTransactionController,
-  updateDailyTransactionsController,
   getSingleItemsTransactionController,
   getMultipleItemsTransactionController,
   getBusinessTransactionsController,
@@ -19,14 +18,25 @@ const {
   registerTransactionController,
   ViewTransactionsController,
   updateTransactionsController,
+  updateDailyTransactionsController,
 } = require("../Controllers/Transaction.Controller");
 const router = express.Router();
+const { validator } = require("../middleware/Validator");
+const {
+  registerSingleSalesTransaction,
+  getDailyTransaction,
+  deleteDailyTransaction,
+  getMultipleItemsTransaction,
+  getBusinessTransactions,
+  updateDailyTransactions,
+} = require("../Validations/Transaction.schema.js");
 
 router.put(
   "/Transaction/updateDailyTransactions",
   Upload.single("newlyAttachedFile"),
   authMiddleware,
   authMiddlewareIsAdmin,
+  validator(updateDailyTransactions),
   updateDailyTransactionsController
 );
 
@@ -37,19 +47,22 @@ router.post(
   Upload.single("selectedFile"),
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
-  registerSingleSalesTransaction
+  validator(registerSingleSalesTransaction),
+  registerSingleSalesTransactionController
 );
 router.post(
   "/Transaction/getDailyTransaction",
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
-  getDailyTransaction
+  validator(getDailyTransaction),
+  getDailyTransactionController
 );
 router.post(
   "/Transaction/deleteDailyTransaction",
   authMiddleware,
   authMiddleware2,
   authMiddlewareIsAdmin,
+  validator(deleteDailyTransaction),
   deleteDailyTransactionController
 );
 router.get(
@@ -63,12 +76,14 @@ router.get(
   "/getMultipleItemsTransaction",
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
+  validator(getMultipleItemsTransaction, "query"),
   getMultipleItemsTransactionController
 );
 router.get(
   "/getBusinessTransactions",
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
+  validator(getBusinessTransactions, "query"),
   getBusinessTransactionsController
 );
 router.post(

@@ -33,6 +33,13 @@ let authMiddleware = (req, res, next) => {
 let authMiddleware2 = async (req, res, next) => {
   try {
     const { userPassword, userID } = req.body;
+
+    // Guard before bcrypt — compareSync(undefined, hash) throws and would
+    // surface as a 500 instead of a clean auth rejection
+    if (!userPassword || !userID) {
+      return res.status(401).json({ error: "No password provided." });
+    }
+
     // Use parameterized queries to prevent SQL injection
     const select = "SELECT * FROM  userCredential WHERE userId = ? LIMIT 1";
     const rows = await executeQuery(select, [userID]);

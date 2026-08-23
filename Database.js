@@ -9,9 +9,19 @@ try {
 
 let createBasicTables = async () => {
   try {
+    // ── parent tables first: children carry FOREIGN KEYs to Business ──
+    let creeateBusiness = `create table if not exists Business (BusinessID int auto_increment, BusinessName varchar(500), uniqueBusinessName varchar(900) not null, createdDate DATETIME, ownerId int, status varchar(300), primary key(businessId))`;
+    await pool.query(creeateBusiness);
+
+    let queryTocreateUsersTable = `create table if not exists usersTable(userId int auto_increment, uniqueId varchar(37) not null, userName varchar(600), phoneNumber varchar(200),employeeName varchar(600) not null,primary key(userId))`;
+    await pool.query(queryTocreateUsersTable);
+
+    let userCredential = `create table if not exists userCredential(credentialId int auto_increment, userId int not null, uniqueId varchar(90) not null, password varchar(200) not null,passwordStatus varchar(90),  passwordResetPin int default 0, primary key(credentialId))`;
+    await pool.query(userCredential);
+
     const createTableCashOnhand = `create table if not exists CashOnHand(
-      cashOnHandId int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY, 
-      cashOnHandAmount float(11) NOT NULL, 
+      cashOnHandId int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      cashOnHandAmount float(11) NOT NULL,
       cashOnHandStatus enum('active','inactive'),
       businessId int NOT NULL , foreign key (businessId) references Business(BusinessID)
     )`;
@@ -105,19 +115,6 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
       .query(create)
       .then(() => {})
       .catch(() => {});
-    // Business table
-    let creeateBusiness = `create table if not exists Business (BusinessID int auto_increment, BusinessName varchar(500), uniqueBusinessName varchar(900) not null, createdDate DATETIME, ownerId int, status varchar(300), primary key(businessId))`;
-
-    pool.query(creeateBusiness).then().catch();
-    let queryTocreateUsersTable = `create table if not exists usersTable(userId int auto_increment, uniqueId varchar(37) not null, userName varchar(600), phoneNumber varchar(200),employeeName varchar(600) not null,primary key(userId))`;
-
-    /////////////////////////////////
-    let userCredential = `create table if not exists userCredential(credentialId int auto_increment, userId int not null, uniqueId varchar(90) not null, password varchar(200) not null,passwordStatus varchar(90),  passwordResetPin int default 0, primary key(credentialId))`;
-    pool.query(userCredential).then().catch();
-    pool
-      .query(queryTocreateUsersTable)
-      .then((data) => {})
-      .catch((error) => {});
 
     // static expenses table
     let createTableExpenses = `CREATE TABLE IF NOT EXISTS expenses (
@@ -278,7 +275,6 @@ const insertIntoUserTable = async ({
         uniqueId,
         fullName,
         registerPhone,
-        encryptedPassword,
       ]);
       if (result.affectedRows <= 0) {
         return {

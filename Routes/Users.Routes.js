@@ -7,23 +7,41 @@ const {
   deleteUsers,
 } = require("../Controllers/Users.Controller");
 const { authMiddleware, authMiddleware2 } = require("../middleware/Auth");
+const { validator } = require("../middleware/Validator");
+const {
+  registerUser,
+  getMyProfile: getMyProfileSchema,
+  deleteUsers: deleteUsersSchema,
+  updateUsers: updateUsersSchema,
+} = require("../Validations/User.schema");
 let Router = require("express").Router();
 const path = "/";
 Router.post(
   path + "deleteUsers/",
   authMiddleware,
   authMiddleware2,
+  validator(deleteUsersSchema),
   deleteUsers
 );
 
-Router.post(path + "RegisterUsers/", RegisterUsersController);
+Router.post(
+  path + "RegisterUsers/",
+  validator(registerUser),
+  RegisterUsersController
+);
 
-Router.post(path + "getMyProfile/", authMiddleware, getMyProfile);
+Router.post(
+  path + "getMyProfile/",
+  authMiddleware,
+  validator(getMyProfileSchema),
+  getMyProfile
+);
 
 Router.post(
   path + "updateUsers",
   authMiddleware,
   authMiddleware2,
+  validator(updateUsersSchema),
   async (req, res) => {
     try {
       // return;

@@ -9,6 +9,8 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const { body, validationResult } = require("express-validator");
 const WebSocket = require("ws");
+const requestId = require("./middleware/RequestId");
+const globalErrorHandler = require("./middleware/GlobalErrorHandler");
 const {
   getPasswordResetPin,
   verifyPhoneNumberOfPinSender,
@@ -45,6 +47,9 @@ const limiter = rateLimit({
 });
 server.use(limiter);
 
+// Attach a traceable id to every request
+server.use(requestId);
+
 const Databases = require("./Database.js");
 Databases.createBasicTables();
 
@@ -79,6 +84,9 @@ server.post(
 );
 
 server.use(Routes);
+
+// Centralized error handling — must be registered after all routers
+server.use(globalErrorHandler);
 
 // Create an HTTP server
 const httpServer = http.createServer(server);

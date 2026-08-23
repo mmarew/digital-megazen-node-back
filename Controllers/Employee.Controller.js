@@ -29,7 +29,7 @@ let addEmployeesRoles = async (req, res) => {
   let { Message } = Results;
   if (Message === "Success") {
     res.json(Results);
-  } else res.status(400).js(Results);
+  } else res.status(400).json(Results);
 };
 module.exports = {
   addEmployeesRoles,

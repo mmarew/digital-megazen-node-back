@@ -6,6 +6,20 @@ const {
   authMiddlewareIsAdminOrEmployee,
 } = require("../middleware/Auth");
 const {
+  searchExpByName: searchExpByNameController,
+  getExpencesLists: getExpencesListsController,
+  deleteExpenceItem: deleteExpenceItemController,
+  getExpTransactions: getExpTransactionsController,
+  AddExpencesItems: AddExpencesItemsController,
+  registerExpenseTransaction: registerExpenseTransactionController,
+  updateMyExpensesList: updateMyExpensesListController,
+  updateExpencesItem: updateExpencesItemController,
+  deleteExpenceTransaction: deleteExpenceTransactionController,
+} = require("../Controllers/Expences.controller");
+const Upload = require("../Utility/FiledataManager");
+const router = express.Router();
+const { validator } = require("../middleware/Validator");
+const {
   searchExpByName,
   getExpencesLists,
   deleteExpenceItem,
@@ -15,9 +29,7 @@ const {
   updateMyExpensesList,
   updateExpencesItem,
   deleteExpenceTransaction,
-} = require("../Controllers/Expences.controller");
-const Upload = require("../Utility/FiledataManager");
-const router = express.Router();
+} = require("../Validations/Expences.schema.js");
 router.post("/", () => {});
 router.get("/", () => {});
 router.post(
@@ -25,62 +37,76 @@ router.post(
   authMiddleware,
   authMiddlewareIsAdmin,
   authMiddleware2,
-  deleteExpenceTransaction
+  validator(deleteExpenceTransaction),
+  deleteExpenceTransactionController
 );
 
 router.post(
   "/Expences/AddExpencesItems/",
   authMiddleware,
   authMiddlewareIsAdmin,
-  AddExpencesItems
+  validator(AddExpencesItems),
+  AddExpencesItemsController
 );
 router.post(
   "/Expences/updateMyexpencesList",
   Upload.single("newlyAttachedFile"),
   authMiddleware,
   authMiddlewareIsAdmin,
-  updateMyExpensesList
+  validator(updateMyExpensesList),
+  updateMyExpensesListController
 );
 router.post(
   "/Expences/deleteExpencesItem",
   authMiddleware,
   authMiddlewareIsAdmin,
   authMiddleware2,
-  deleteExpenceItem
+  validator(deleteExpenceItem),
+  deleteExpenceItemController
 );
 router.post(
   `/Expences/registerExpenceTransaction/`,
   Upload.single("attachedFiles"),
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
-  registerExpenseTransaction
+  validator(registerExpenseTransaction),
+  registerExpenseTransactionController
 );
-router.get("/Expences/getExpTransactions", authMiddleware, getExpTransactions);
+router.get(
+  "/Expences/getExpTransactions",
+  authMiddleware,
+  validator(getExpTransactions, "query"),
+  getExpTransactionsController
+);
 router.post(
   "/deleteExpenceItem",
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
   authMiddleware2,
-  deleteExpenceItem
+  validator(deleteExpenceItem),
+  deleteExpenceItemController
 );
 router.get(
   "/getExpencesLists/",
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
-  getExpencesLists
+  validator(getExpencesLists, "query"),
+  getExpencesListsController
 );
 
 router.post(
   "/searchExpByName",
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
-  searchExpByName
+  validator(searchExpByName),
+  searchExpByNameController
 );
 router.post(
   "/updateExpencesItem/",
   authMiddleware,
   authMiddlewareIsAdmin,
-  updateExpencesItem
+  validator(updateExpencesItem),
+  updateExpencesItemController
 );
 
 module.exports = router;

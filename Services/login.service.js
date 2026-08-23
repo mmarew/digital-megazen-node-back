@@ -65,22 +65,12 @@ const verifyLogin = async (body) => {
     return { error: "Internal Server Error" };
   }
 };
-const requestPasswordReset = async (body) => {
+const requestPasswordReset = async () => {
   try {
-    const select = `update    usersTable WHERE passwordStatus = 'requestedToReset'`;
-    const [rows] = await pool.query(select);
-
-    if (rows.length > 0) {
-      const userId = rows[0].userId;
-      const update = `UPDATE usersTable SET passwordStatus = 'pinSentedToUser' WHERE userId = ?`;
-      await pool.query(update, [userId]);
-
-      const phoneNumber = rows[0].phoneNumber;
-      const pinCode = rows[0].passwordResetPin;
-      return { phoneNumber, pinCode };
-    } else {
-      return { phoneNumber: "notFound", pinCode: "notFound" };
-    }
+    // Delegates to getPasswordResetPin, which finds every userCredential row
+    // with passwordStatus 'requestedToReset', flips it to 'pinSentedToUser'
+    // and returns [{ phoneNumber, pinCode }].
+    return await getPasswordResetPin();
   } catch (error) {
     console.error(error);
     return { error: "Internal Server Error" };
@@ -111,7 +101,7 @@ const verifyPin = async (body) => {
     }
   } catch (error) {
     console.error(error);
-    return { Message: "Success", Error: "Internal Server Error" };
+    return { Message: "Error", Error: "Internal Server Error" };
   }
 };
 const forgetRequest = async (body) => {
