@@ -28,16 +28,15 @@ let addProducts = async (body) => {
     }
 
     const businessName = business.uniqueBusinessName;
-    const selectProduct = `SELECT productName FROM ?? WHERE productName = ? and Status = 'active'`;
+    const selectProduct = `SELECT productName FROM products WHERE productName = ? and Status = 'active' AND businessId = ?`;
     const [productRows] = await pool.query(selectProduct, [
-      `${businessName}_products`,
       productName,
+      businessId,
     ]);
 
     if (productRows.length === 0) {
-      const insertProduct = `INSERT INTO ?? (registeredBy, productRegistrationDate, productsUnitCost, productsUnitPrice, productName, minimumQty, Status) VALUES (?, ?, ?, ?, ?, ?, ?)`;
+      const insertProduct = `INSERT INTO products (registeredBy, productRegistrationDate, productsUnitCost, productsUnitPrice, productName, minimumQty, Status, businessId) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
       let [insertValues] = await pool.query(insertProduct, [
-        `${businessName}_products`,
         userID,
         productRegistrationDate,
         productUnitCost,
@@ -45,15 +44,16 @@ let addProducts = async (body) => {
         productName,
         minimumQty,
         "active",
+        businessId,
       ]);
       console.log("insertValues", insertValues);
       if (insertValues.affectedRows > 0) {
         let { insertId } = insertValues;
-        let updateMainProductID = `UPDATE ?? SET mainProductId = ? WHERE ProductId = ?`;
+        let updateMainProductID = `UPDATE products SET mainProductId = ? WHERE ProductId = ? AND businessId = ?`;
         let [updateId] = await pool.query(updateMainProductID, [
-          `${businessName}_products`,
           insertId,
           insertId,
+          businessId,
         ]);
         if (updateId.affectedRows > 0)
           return { Message: "Success", data: "productIsAdded" };
@@ -77,9 +77,8 @@ const searchProducts = async (body, query) => {
       if (businessName === "you are not owner of this business") {
         return { data: "Error", Error: businessName };
       }
-      let selectProducts = `select * from ?? where Status='active' || Status IS NULL`;
-      let tableName = `${businessName}_products`;
-      const [rows] = await pool.query(selectProducts, [tableName]);
+      let selectProducts = `select * from products where (Status='active' || Status IS NULL) and businessId = ?`;
+      const [rows] = await pool.query(selectProducts, [businessId]);
       return { products: rows };
     } catch (error) {
       console.log("Error", error);
@@ -105,13 +104,13 @@ const searchProducts = async (body, query) => {
         };
       }
 
-      let deleteData = `update ?? set status = 'deleted', changedAt = NOW(), changedBy = ? WHERE ProductId = ?  `;
+      let deleteData = `update products set status = 'deleted', changedAt = NOW(), changedBy = ? WHERE ProductId = ? AND businessId = ?`;
       if (mainProductId == null) mainProductId = ProductId;
 
       let [results] = await pool.query(deleteData, [
-        `${businessName}_products`,
         userID,
         ProductId,
+        businessId,
       ]);
       return { data: results };
     } catch (error) {
@@ -138,16 +137,16 @@ const searchProducts = async (body, query) => {
       }
       // Retrieve current product details
       const [currentProductResult] = await pool.query(
-        `SELECT * FROM ${businessName}_products WHERE ProductId = ?`,
-        [id]
+        `SELECT * FROM products WHERE ProductId = ? AND businessId = ?`,
+        [id, businessId]
       );
       const currentProduct = currentProductResult[0];
 
       // Insert updated product as a new entry with historical data
       const insertQuery = `
-            INSERT INTO ${businessName}_products 
-                (productRegistrationDate, productsUnitCost, productsUnitPrice, productName, minimumQty, mainProductId, prevUnitCost, prevUnitPrice, prevProductName, prevMinimumQty, Status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO products 
+                (productRegistrationDate, productsUnitCost, productsUnitPrice, productName, minimumQty, mainProductId, prevUnitCost, prevUnitPrice, prevProductName, prevMinimumQty, Status, businessId)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
       const insertValues = [
         CurrentYMD,
@@ -161,13 +160,14 @@ const searchProducts = async (body, query) => {
         currentProduct.productName,
         currentProduct.minimumQty,
         "active",
+        businessId,
       ];
       await pool.query(insertQuery, insertValues);
 
       // Mark the current product as changed
       await pool.query(
-        `UPDATE ${businessName}_products SET status = 'changed' WHERE ProductId = ?`,
-        [id]
+        `UPDATE products SET status = 'changed' WHERE ProductId = ? AND businessId = ?`,
+        [id, businessId]
       );
 
       return { data: "Updated successfully" };
@@ -187,16 +187,16 @@ const searchProducts = async (body, query) => {
       ) {
         return { data: businessName };
       }
-      let query = `SELECT * FROM ?? WHERE productName LIKE ? and Status=?`;
+      let query = `SELECT * FROM products WHERE productName LIKE ? and Status=? AND businessId=?`;
       let values = [
-        `${businessName}_products`,
         "%" + productName + "%",
         "active",
+        businessId,
       ];
 
       if (Target === "All Products") {
-        query = `SELECT * FROM ?? WHERE Status=?`;
-        values = [`${businessName}_products`, "active"];
+        query = `SELECT * FROM products WHERE Status=? AND businessId=?`;
+        values = ["active", businessId];
       }
 
       const [rows] = await pool.query(query, values);
@@ -213,9 +213,8 @@ const searchProducts = async (body, query) => {
       if (businessName == "you are not owner of this business") {
         return businessName;
       }
-      let select = "SELECT * FROM ?? where Status='active'";
-      let table = `${businessName}_products`;
-      let [rows] = await pool.query(select, [table]);
+      let select = "SELECT * FROM products where Status='active' AND businessId=?";
+      let [rows] = await pool.query(select, [BusinessId]);
       return { data: rows };
     } catch (error) {
       console.log("error", error);

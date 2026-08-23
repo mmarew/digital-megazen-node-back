@@ -207,19 +207,13 @@ let getDailyTransaction = async (body) => {
     let query = null,
       values = null;
     if (searchTarget === "getLast10records") {
-      query = `SELECT * FROM ?? AS dt JOIN ?? AS bp JOIN ?? as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  order by registeredTimeDaily desc limit 10  `;
+      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  order by registeredTimeDaily desc limit 10  `;
       values = [
-        "dailyTransaction",
-        `${businessName}_products`,
-        "usersTable",
         businessId,
       ];
     } else if (searchTarget === "getLastRecord") {
-      query = `SELECT * FROM ?? AS dt JOIN ?? AS bp JOIN ?? as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  order by dailySalesId desc limit 1  `;
+      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  order by dailySalesId desc limit 1  `;
       values = [
-        "dailyTransaction",
-        `${businessName}_products`,
-        "usersTable",
         businessId,
       ];
     } else if (
@@ -227,43 +221,31 @@ let getDailyTransaction = async (body) => {
       searchTarget == "All Buy And Sell only"
     ) {
       // get all transaction without filter
-      query = `SELECT * FROM ?? AS dt JOIN ?? AS bp JOIN ?? as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  AND dt.registeredTimeDaily = ?  `;
+      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  AND dt.registeredTimeDaily = ?  `;
       values = [
-        "dailyTransaction",
-        `${businessName}_products`,
-        "usersTable",
         businessId,
         DateFormatter(currentDates),
       ];
 
       if (isValidDateFormat(fromDate) && isValidDateFormat(toDate)) {
-        query = `SELECT * FROM ?? AS dt JOIN ?? AS bp JOIN ?? as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId WHERE dt.businessId = ?  AND dt.registeredTimeDaily between '${DateFormatter(
+        query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId WHERE dt.businessId = ?  AND dt.registeredTimeDaily between '${DateFormatter(
           fromDate
         )}' and '${DateFormatter(toDate)}'`;
         values = [
-          "dailyTransaction",
-          `${businessName}_products`,
-          "usersTable",
           businessId,
         ];
       }
     } else if (searchTarget === "getSingleTransaction") {
       // get transaction by productName
-      query = `SELECT * FROM ?? AS dt JOIN ?? AS bp JOIN ?? as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  AND dt.registeredTimeDaily = ? and bp.productName like ? `;
+      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  AND dt.registeredTimeDaily = ? and bp.productName like ? `;
       values = [
-        "dailyTransaction",
-        `${businessName}_products`,
-        "usersTable",
         businessId,
         currentDates,
         `${productName}%`,
       ];
       if (isValidDateFormat(fromDate) && isValidDateFormat(toDate)) {
-        query = `SELECT * FROM ?? AS dt JOIN ?? AS bp JOIN ?? as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId WHERE dt.businessId = ?  AND dt.registeredTimeDaily between '${fromDate}' and '${toDate}' and bp.productName like ?`;
+        query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId WHERE dt.businessId = ?  AND dt.registeredTimeDaily between '${fromDate}' and '${toDate}' and bp.productName like ?`;
         values = [
-          "dailyTransaction",
-          `${businessName}_products`,
-          "usersTable",
           businessId,
           `%${productName}%`,
         ];
@@ -272,12 +254,9 @@ let getDailyTransaction = async (body) => {
       // productName;
     } else if (searchTarget == "Single items Buy And Sell") {
       // get transaction by productId
-      query = `SELECT * FROM ?? AS dt JOIN ?? AS bp JOIN ?? as ut ON bp.ProductId = dt.ProductId and ut.userId = dt.registeredBy WHERE dt.businessId = ?  AND dt.ProductId =? AND   dt.registeredTimeDaily between ? and ?`;
+      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut ON bp.ProductId = dt.ProductId and ut.userId = dt.registeredBy WHERE dt.businessId = ?  AND dt.ProductId =? AND   dt.registeredTimeDaily between ? and ?`;
 
       values = [
-        "dailyTransaction",
-        `${businessName}_products`,
-        "usersTable",
         businessId,
         productId,
         DateFormatter(fromDate),

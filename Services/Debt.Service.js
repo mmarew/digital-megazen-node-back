@@ -14,7 +14,7 @@ let getDebtData = async (body) => {
     if (searchTarget == "History") {
       targetStatus += ` or debtStatus = 'fully paid' `;
     }
-    let getDebtSql = `select * from dailyTransaction , ${businessName}_products where purchasePaymentType='On debt' and (${targetStatus}) and ${businessName}_products.ProductId = dailyTransaction.ProductId and businessId=${businessId}`;
+    let getDebtSql = `select * from dailyTransaction , products where purchasePaymentType='On debt' and (${targetStatus}) and products.ProductId = dailyTransaction.ProductId and businessId=${businessId}`;
 
     const [Information] = await pool.query(getDebtSql);
     let sqlToGetPaiedMoney = `select * from debtPayment,usersTable  where businessId='${businessId}' and userId=debtPayment.paierId`;

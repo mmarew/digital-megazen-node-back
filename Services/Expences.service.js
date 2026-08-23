@@ -13,8 +13,8 @@ const getExpensesLists = async (query, body) => {
     }
 
     // Construct the SQL query to retrieve expenses with user information
-    let selectQuery = `select * from ?? , ??  where userId=registeredBy and status='Active'`;
-    let costValues = [`${businessName}_Costs`, "usersTable"];
+    let selectQuery = `select * from costs as c , usersTable as u  where u.userId=c.registeredBy and c.status='Active' and c.businessId = ?`;
+    let costValues = [businessId];
 
     // Execute the query
     const [result] = await pool.query(selectQuery, costValues);
@@ -32,18 +32,17 @@ const updateExpencesItem = async (body) => {
 
     // Fetch unique business name asynchronously
     businessName = await getUniqueBusinessName(businessId, userID);
-    let queryTocheck = `SELECT * FROM ?? WHERE costName = ?`;
+    let queryTocheck = `SELECT * FROM costs WHERE costName = ? AND businessId = ?`;
     let [checkResult] = await pool.query(queryTocheck, [
-      businessName + "_Costs",
       costName,
+      businessId,
     ]);
     if (checkResult.length > 0) {
       return { data: "already exist" };
     }
 
-    const updateQuery = `UPDATE ?? SET costName=? WHERE costsId=?`;
-    const table = businessName + "_Costs";
-    const values = [table, costName, costsId];
+    const updateQuery = `UPDATE costs SET costName=? WHERE costsId=? AND businessId=?`;
+    const values = [costName, costsId, businessId];
 
     const results = await pool.query(updateQuery, values);
     return { data: "updated successfully", results };
@@ -62,12 +61,12 @@ const searchExpByName = async (body) => {
     // Construct the SQL query with a dynamic LIKE clause
     const selectQuery = `
       SELECT * 
-      FROM ${businessName}_Costs 
-      WHERE costName LIKE ?
+      FROM costs 
+      WHERE costName LIKE ? AND businessId = ?
     `;
 
     // Execute the query passing '%' + expName + '%' to search for any occurrence of expName
-    const [rows] = await pool.query(selectQuery, [`%${expName}%`]);
+    const [rows] = await pool.query(selectQuery, [`%${expName}%`, businessId]);
 
     return { data: rows };
   } catch (error) {
@@ -98,9 +97,8 @@ let deleteExpenceItem = async (body) => {
     }
 
     // Delete the cost item
-    const table = `${businessName}_Costs`;
-    let sqlToDelete = `UPDATE ?? SET status = 'deleted', deletedAt = NOW(), deletedBy = ? WHERE costsId = ?`;
-    await pool.query(sqlToDelete, [table, userID, costsId]);
+    let sqlToDelete = `UPDATE costs SET status = 'deleted', deletedAt = NOW(), deletedBy = ? WHERE costsId = ? AND businessId = ?`;
+    await pool.query(sqlToDelete, [userID, costsId, businessId]);
 
     return { Message: "Success", data: "deleted" };
   } catch (error) {
@@ -114,21 +112,20 @@ let getExpTransactions = async (query, body) => {
     console.log("searchTarget", searchTarget);
     let { userID } = body;
     let businessName = await getUniqueBusinessName(businessId, userID);
-    let sql = `SELECT * FROM ?? as e, ?? as c WHERE e.costRegisteredDate BETWEEN ? AND ? AND e.costId = c.costsId`;
+    let sql = `SELECT * FROM expenses as e, costs as c WHERE e.businessId = ? AND e.costRegisteredDate BETWEEN ? AND ? AND e.costId = c.costsId`;
     // define the input data as an array of values
     let inputExp = [
-      `${businessName}_expenses`,
-      `${businessName}_Costs`,
+      businessId,
       fromDate,
       toDate,
     ];
     if (searchTarget == "getLastRecord") {
-      sql = `SELECT * FROM ?? as e, ?? as c WHERE e.costId = c.costsId ORDER BY e.costRegisteredDate DESC LIMIT 1`;
-      inputExp = [`${businessName}_expenses`, `${businessName}_Costs`];
+      sql = `SELECT * FROM expenses as e, costs as c WHERE e.businessId = ? AND e.costId = c.costsId ORDER BY e.costRegisteredDate DESC LIMIT 1`;
+      inputExp = [businessId];
     }
     if (searchTarget == "getLast10records") {
-      sql = `SELECT * FROM ?? as e, ?? as c WHERE   e.costId = c.costsId ORDER BY e.costRegisteredDate DESC LIMIT 10`;
-      inputExp = [`${businessName}_expenses`, `${businessName}_Costs`];
+      sql = `SELECT * FROM expenses as e, costs as c WHERE e.businessId = ? AND e.costId = c.costsId ORDER BY e.costRegisteredDate DESC LIMIT 10`;
+      inputExp = [businessId];
     } else if (searchTarget == "Single Expences") {
       sql += ` and c.costsId = ?`;
       inputExp.push(expencesId);
@@ -143,26 +140,26 @@ let getExpTransactions = async (query, body) => {
   }
 };
 async function inserExpencesItem({
-  businessName,
+  businessId,
   data,
   userID,
   registrationDate,
 }) {
   try {
     const sanitizedCostName = data.Costname;
-    const checkQuery = "SELECT * FROM ?? WHERE costName=?";
-    const checkValues = [businessName, sanitizedCostName];
+    const checkQuery = "SELECT * FROM costs WHERE costName=? AND businessId=?";
+    const checkValues = [sanitizedCostName, businessId];
     const [checkRows] = await pool.query(checkQuery, checkValues);
     if (checkRows.length > 0) {
       return { data: "already registered before" };
     } else {
       const insertQuery =
-        "INSERT INTO ?? (costName, registeredBy, expItemRegistrationDate) VALUES (?, ?, ?)";
+        "INSERT INTO costs (costName, registeredBy, expItemRegistrationDate, businessId) VALUES (?, ?, ?, ?)";
       const insertValues = [
-        businessName,
         sanitizedCostName,
         userID,
         registrationDate,
+        businessId,
       ];
 
       const [insertRows] = await pool.query(insertQuery, insertValues);
@@ -185,7 +182,7 @@ let AddExpencesItems = async (body) => {
     if (businessName == "you are not owner of this business")
       return { data: "you are not owner of this business" };
     let Results = await inserExpencesItem({
-      businessName: `${businessName}_Costs`,
+      businessId,
       data: body,
       userID,
       registrationDate,
@@ -212,15 +209,14 @@ const registerExpenseTransaction = async (body) => {
     if (businessName == "you are not owner of this business")
       return { data: "you are not owner of this business" };
     // const costsId = costData.costsId;
-    const table = `${businessName}_expenses`;
-    const insertQuery = `INSERT INTO ?? (costId, costAmount, costDescription, costRegisteredDate,attachedFilesName) VALUES (?, ?, ?, ?,?)`;
+    const insertQuery = `INSERT INTO expenses (costId, costAmount, costDescription, costRegisteredDate,attachedFilesName, businessId) VALUES (?, ?, ?, ?,?,?)`;
     const insertValues = [
-      table,
       costsId,
       expAmount,
       expDescription,
       expDate,
       attachedFiles,
+      businessId,
     ];
     const [results] = await pool.query(insertQuery, insertValues);
     console.log("results", results);
@@ -244,16 +240,17 @@ const updateMyExpensesList = async (body) => {
     const businessName = await getUniqueBusinessName(businessId, userID);
     if (businessName == "you are not owner of this business")
       return { data: "you are not owner of this business" };
-    let query = "UPDATE ?? SET costDescription = ?, costAmount = ? ";
-    const table = `${businessName}_expenses`;
-    let values = [table, costDescription, costAmount];
+    let query = "UPDATE expenses SET costDescription = ?, costAmount = ? ";
+    let values = [costDescription, costAmount];
     if (fileName) {
-      query += " , attachedFilesName = ? WHERE expenseId = ?";
+      query += " , attachedFilesName = ? WHERE expenseId = ? AND businessId = ?";
       values.push(fileName);
       values.push(expenseId);
+      values.push(businessId);
     } else {
-      query += " WHERE expenseId = ?";
+      query += " WHERE expenseId = ? AND businessId = ?";
       values.push(expenseId);
+      values.push(businessId);
     }
     //  expenseId
     console.log(query, values);
@@ -275,9 +272,8 @@ let deleteExpenceTransaction = async (body) => {
     const businessName = await getUniqueBusinessName(businessId, userID);
     if (businessName == "you are not owner of this business")
       return { data: businessName };
-    const table = `${businessName}_expenses`;
-    let sqlToDelete = `DELETE FROM ?? WHERE expenseId=?`;
-    const values = [table, expenseId];
+    let sqlToDelete = `DELETE FROM expenses WHERE expenseId=? AND businessId=?`;
+    const values = [expenseId, businessId];
     const [rows] = await pool.query(sqlToDelete, values);
     if (rows.affectedRows > 0) {
       return { data: "Successfully deleted" };

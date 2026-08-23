@@ -12,15 +12,11 @@ Router.post(path + "getMaximumSales/", authMiddleware, async (req, res) => {
     return res.json({ data: uniqueBusinessName });
   }
   businessName = uniqueBusinessName;
-  // let select = `select * from ${businessName}_products, ${businessName}_Transaction where  ProductId = productIDTransaction and  registrationDate  between '${toDate}' and '${fromDate}'`;
-  const tableProduct = `${businessName}_products`;
-  const tableTransaction = `dailyTransaction`;
-
   const select = `SELECT *
-                FROM ?? as P, ?? AS T
+                FROM products as P, dailyTransaction AS T
                 WHERE P.ProductId = T.ProductId and T.businessId = '${businessId}'    AND  T.registeredTimeDaily  BETWEEN ? AND ?`;
 
-  const values = [tableProduct, tableTransaction, fromDate, toDate];
+  const values = [fromDate, toDate];
 
   pool
     .query(select, values)
@@ -43,12 +39,11 @@ Router.post(path + "GetMinimumQty/", authMiddleware, async (req, res) => {
       return res.json({ data: uniqueBusinessName });
     }
 
-    const table = `${uniqueBusinessName}_`;
     const inventoryList = [];
-    let getProducts = `SELECT * FROM ${table}products where Status='active' || Status IS NULL`;
+    let getProducts = `SELECT * FROM products where (Status='active' || Status IS NULL) AND businessId = ?`;
     // select * from ?? where Status='active' || Status IS NULL
 
-    const [ProductResults] = await pool.query(getProducts);
+    const [ProductResults] = await pool.query(getProducts, [businessId]);
 
     if (ProductResults.length === 0) {
       return res.json({ data: inventoryList });
@@ -60,7 +55,7 @@ Router.post(path + "GetMinimumQty/", authMiddleware, async (req, res) => {
           console.log("mainProductId", mainProductId, "ProductId", ProductId);
           // return;
           if (!mainProductId) {
-            let sqlToSelect = `SELECT * FROM ${table}products AS P, dailyTransaction AS T WHERE  (P.mainProductId IS NULL AND P.ProductId = T.ProductId)  and T.businessId = '${businessId}' and P.Status='active' || P.Status IS NULL ORDER BY T.registeredTimeDaily desc, T.dailySalesId desc  limit 1`;
+            let sqlToSelect = `SELECT * FROM products AS P, dailyTransaction AS T WHERE  (P.mainProductId IS NULL AND P.ProductId = T.ProductId)  and T.businessId = '${businessId}' and P.businessId = '${businessId}' and (P.Status='active' || P.Status IS NULL) ORDER BY T.registeredTimeDaily desc, T.dailySalesId desc  limit 1`;
             let [eachInventory1] = await pool.query(sqlToSelect);
             console.log("eachInventory1", eachInventory1);
             if (eachInventory1.length === 0) {
@@ -69,7 +64,7 @@ Router.post(path + "GetMinimumQty/", authMiddleware, async (req, res) => {
             return inventoryList.push({ ...eachInventory1[0] });
           }
           // console.log(mainProductId);
-          let queryToselectInventory = `SELECT * FROM ${table}products AS P, dailyTransaction AS T WHERE ((P.mainProductId = T.mainProductId AND P.mainProductId = '${mainProductId}') ) and T.businessId = '${businessId}' and P.Status='active' || P.Status IS NULL ORDER BY T.registeredTimeDaily desc, T.dailySalesId desc  limit 1`;
+          let queryToselectInventory = `SELECT * FROM products AS P, dailyTransaction AS T WHERE ((P.mainProductId = T.mainProductId AND P.mainProductId = '${mainProductId}') ) and T.businessId = '${businessId}' and P.businessId = '${businessId}' and (P.Status='active' || P.Status IS NULL) ORDER BY T.registeredTimeDaily desc, T.dailySalesId desc  limit 1`;
           let [eachInventory] = await pool.query(queryToselectInventory);
 
           if (eachInventory.length === 0) {

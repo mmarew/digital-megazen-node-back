@@ -118,6 +118,90 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
       .query(queryTocreateUsersTable)
       .then((data) => {})
       .catch((error) => {});
+
+    // static expenses table
+    let createTableExpenses = `CREATE TABLE IF NOT EXISTS expenses (
+      expenseId INT(11) NOT NULL AUTO_INCREMENT, 
+      costId INT(11) NOT NULL, 
+      registeredBy int,  
+      costAmount float(11) NOT NULL, 
+      costDescription VARCHAR(9000) NOT NULL, 
+      costRegisteredDate DATE NOT NULL, 
+      status enum('active','deleted','updated') default 'active',
+      deletedAt Date,
+      deletedBy int, 
+      attachedFilesName VARCHAR(1000), 
+      businessId INT NOT NULL,
+      PRIMARY KEY (expenseId),
+      FOREIGN KEY (businessId) REFERENCES Business(BusinessID)
+    )`;
+    await pool.query(createTableExpenses);
+
+    // static costs table
+    let createTableCosts = `CREATE TABLE IF NOT EXISTS costs (
+      costsId INT(11) NOT NULL AUTO_INCREMENT, 
+      costName VARCHAR(3000) NOT NULL, 
+      registeredBy int, 
+      expItemRegistrationDate Date, 
+      unitCost float(11) NOT NULL, 
+      attachedExpItemFiles VARCHAR(1000), 
+      status enum('active','deleted','updated') default 'active',
+      deletedAt Date,
+      deletedBy int,  
+      businessId INT NOT NULL,
+      PRIMARY KEY (costsId),
+      FOREIGN KEY (businessId) REFERENCES Business(BusinessID)
+    )`;
+    await pool.query(createTableCosts);
+
+    // static products table
+    let createTableProducts = `CREATE TABLE IF NOT EXISTS products (
+      ProductId INT(11) NOT NULL AUTO_INCREMENT, 
+      productRegistrationDate date, 
+      registeredBy int, 
+      mainProductId int, 
+      productsUnitCost float(11) NOT NULL, 
+      prevUnitCost float, 
+      productsUnitPrice float(11) NOT NULL, 
+      prevUnitPrice float, 
+      productName VARCHAR(900) NOT NULL, 
+      prevProductName varchar(1000), 
+      minimumQty float(11) NOT NULL, 
+      prevMinimumQty float, 
+      Status enum('active','changed','replaced','active_but_updated','deleted','updated') default 'active', 
+      changedBy int,
+      changedAt date, 
+      businessId INT NOT NULL,
+      PRIMARY KEY (ProductId),
+      FOREIGN KEY (businessId) REFERENCES Business(BusinessID)
+    )`;
+    await pool.query(createTableProducts);
+
+    // static Transaction table
+    let createTableTransaction = `CREATE TABLE IF NOT EXISTS Transaction (
+      transactionId INT(11) NOT NULL AUTO_INCREMENT, 
+      unitCost INT(11) NOT NULL, 
+      registeredBy int, 
+      unitPrice float(11) NOT NULL, 
+      productIDTransaction INT(11) NOT NULL, 
+      mainProductId int, 
+      salesQty float(11) NOT NULL default 0, 
+      creditsalesQty float(11) NOT NULL default 0, 
+      purchaseQty float(11) NOT NULL default 0, 
+      wrickages INT(11) NOT NULL default 0, 
+      Inventory float(11) NOT NULL default 0, 
+      description VARCHAR(5000) NOT NULL, 
+      registeredTime DATE NOT NULL, 
+      creditDueDate date, 
+      salesTypeValues enum('On cash','By bank','On credit','Credit paied','Partially paid'), 
+      registrationSource enum('Total','Single'), 
+      partiallyPaidInfo JSON, 
+      creditPayementdate date, 
+      businessId INT NOT NULL,
+      PRIMARY KEY (transactionId),
+      FOREIGN KEY (businessId) REFERENCES Business(BusinessID)
+    )`;
+    await pool.query(createTableTransaction);
   } catch (error) {
     console.log(error);
     console.log("error error error error==== ", error);
@@ -161,23 +245,6 @@ const createBusiness = async ({
 
     await registerMainBusinessName(newBusinessName);
 
-    const tableNames = ["_expenses", "_Costs", "_products", "_Transaction"];
-    const createTableQueries = [
-      `CREATE TABLE IF NOT EXISTS ?? (expenseId INT(11) NOT NULL AUTO_INCREMENT, costId INT(11) NOT NULL, registeredBy int,  costAmount float(11) NOT NULL, costDescription VARCHAR(9000) NOT NULL, costRegisteredDate DATE NOT NULL, status enum('active','deleted','updated') default 'active',deletedAt Date,deletedBy int, attachedFilesName VARCHAR(1000), PRIMARY KEY (expenseId))`,
-      `CREATE TABLE IF NOT EXISTS ?? (costsId INT(11) NOT NULL AUTO_INCREMENT, costName VARCHAR(3000) NOT NULL, registeredBy int, expItemRegistrationDate Date, unitCost float(11) NOT NULL, attachedExpItemFiles VARCHAR(1000), status enum('active','deleted','updated') default 'active',deletedAt Date,deletedBy int,  PRIMARY KEY (costsId))`,
-      `CREATE TABLE IF NOT EXISTS ?? (ProductId INT(11) NOT NULL AUTO_INCREMENT, productRegistrationDate date, registeredBy int, mainProductId int, productsUnitCost float(11) NOT NULL, prevUnitCost float, productsUnitPrice float(11) NOT NULL, prevUnitPrice float, productName VARCHAR(900) NOT NULL, prevProductName varchar(1000), minimumQty float(11) NOT NULL, prevMinimumQty float, Status enum('active','changed','replaced','active_but_updated','deleted','updated') default 'active', 
-      changedBy int,changedAt date, PRIMARY KEY (ProductId))`,
-      `CREATE TABLE IF NOT EXISTS ?? (transactionId INT(11) NOT NULL AUTO_INCREMENT, unitCost INT(11) NOT NULL, registeredBy int, unitPrice float(11) NOT NULL, productIDTransaction INT(11) NOT NULL, mainProductId int, salesQty float(11) NOT NULL default 0, creditsalesQty float(11) NOT NULL default 0, purchaseQty float(11) NOT NULL default 0, wrickages INT(11) NOT NULL default 0, Inventory float(11) NOT NULL default 0, description VARCHAR(5000) NOT NULL, registeredTime DATE NOT NULL, creditDueDate date, salesTypeValues enum(  'On cash','By bank','On credit','Credit paied','Partially paid'), registrationSource enum('Total','Single'), partiallyPaidInfo JSON, creditPayementdate date, PRIMARY KEY (transactionId))`,
-    ];
-
-    const tableCollections = {};
-
-    for (let i = 0; i < createTableQueries.length; i++) {
-      const query = createTableQueries[i];
-      const tableName = newBusinessName + tableNames[i];
-      const [result] = await pool.query(query, [tableName]);
-      tableCollections[query] = result.rowCount;
-    }
     return {
       Message: "Success",
       data: "Business created successfully",
@@ -251,78 +318,31 @@ const insertIntoUserTable = async ({
 
 const deleteBusiness = async (body) => {
   try {
-    let { businessName, businessId } = body;
+    let { businessId } = body;
     let sqlToGetBusiness = `select * from Business where BusinessID=?`;
     let businessRows = await executeQuery(sqlToGetBusiness, [businessId]);
     if (businessRows.length === 0) {
       return { data: "business not found" };
     }
 
-    let uniqueBusinessName = businessRows[0]?.uniqueBusinessName;
-    if (!uniqueBusinessName) {
-      return { data: "business not found" };
-    }
-    let sql = `DELETE FROM Business WHERE BusinessID=?`;
-    let tables = ["_expenses", "_Costs", "_Transaction", "_products"];
-    let tableLength = tables.length;
-    let i = 0;
-    let sqlValues = [businessId];
-    // delete all bank deposites
-    let sqlToDeleteDeposit = `DELETE FROM bankDeposits WHERE businessId=?`;
-    let [deleteResults] = await pool.query(sqlToDeleteDeposit, [businessId]);
-    console.log("deleteResults", deleteResults);
-    const deleteEachTable = async () => {
-      let drop = `DROP TABLE IF EXISTS ??`;
-      let dropvalues = [uniqueBusinessName + tables[i]];
+    // Delete records associated with the business in all static tables
+    await pool.query(`DELETE FROM bankDeposits WHERE businessId=?`, [businessId]);
+    await pool.query(`DELETE FROM expenses WHERE businessId=?`, [businessId]);
+    await pool.query(`DELETE FROM costs WHERE businessId=?`, [businessId]);
+    await pool.query(`DELETE FROM products WHERE businessId=?`, [businessId]);
+    await pool.query(`DELETE FROM Transaction WHERE businessId=?`, [businessId]);
+    await pool.query(`DELETE FROM dailyTransaction WHERE businessId=?`, [businessId]);
 
-      try {
-        await pool.query(drop, dropvalues);
-
-        if (i === tableLength - 1) {
-          const result = await pool.query(sql, sqlValues);
-          return { data: "delete success" };
-        } else if (i < tableLength - 1) {
-          i++;
-          return deleteEachTable(); // Return the promise to properly handle the async flow
-        }
-      } catch (error) {
-        console.log("error", error);
-        return {
-          message: "error",
-          error: `error in deleting business`,
-        };
-      }
-    };
-
-    return deleteEachTable(); // Return the promise to properly handle the async flow
+    // Finally delete the business itself
+    await pool.query(`DELETE FROM Business WHERE BusinessID=?`, [businessId]);
+    return { data: "delete success" };
   } catch (error) {
-    return { data: "error", error: "error no d1" };
+    console.log("error", error);
+    return { data: "error", error: "error deleting business" };
   }
 };
 let updateTables = async () => {
   return;
-  let sqlToSelect = `SELECT * FROM Business`;
-  let [rows] = await pool.query(sqlToSelect);
-  try {
-    // attachedExpItemFiles,attachedFilesName,_Costs
-    if (rows.length > 0) {
-      rows.map(async (row, i) => {
-        try {
-          // console.log("rows", rows[i]);
-          let uniqueBusinessName = rows[i]?.uniqueBusinessName;
-          let _Costs = uniqueBusinessName + "_Costs";
-          console.log("_Costs", _Costs);
-          let sqlToAlterTableColumn = `ALTER TABLE ${_Costs} ADD COLUMN if not exists status ENUM('active', 'deleted', 'updated') DEFAULT 'active'`;
-          let [results] = await pool.query(sqlToAlterTableColumn);
-          console.log("results", results);
-        } catch (error) {
-          console.log("first error", error);
-        }
-      });
-    }
-  } catch (error) {
-    console.log("error", error.message);
-  }
 };
 
 module.exports = {

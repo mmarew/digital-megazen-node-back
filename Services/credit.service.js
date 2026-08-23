@@ -32,10 +32,10 @@ let getCreditList = async (req) => {
     if (creditSearchTarget == "History") {
       salesTypeValues += `  or salesTypeValues='Credit paied' `;
     }
-    SelectOnCreditFromDaily = `select * from dailyTransaction , ${businessName}_products where (${salesTypeValues}) and ${businessName}_products.ProductId = dailyTransaction.ProductId and businessId=${businessId}`;
+    SelectOnCreditFromDaily = `select * from dailyTransaction , products where (${salesTypeValues}) and products.ProductId = dailyTransaction.ProductId and businessId=${businessId}`;
 
     // return;
-    productsTable = `${businessName}_products`;
+    productsTable = `products`;
 
     if (fromDate !== "notInDateRange" && toDate !== "notInDateRange") {
       //Credit collecteds only from dailyTransaction in specific date

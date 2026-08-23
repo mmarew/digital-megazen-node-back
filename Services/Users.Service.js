@@ -44,18 +44,12 @@ const deleteUsers = async (body) => {
       businessResults.map(async (item, index) => {
         const businessName = item.uniqueBusinessName;
         let { BusinessID } = item;
-        let deleteDepositData = `DELETE FROM bankDeposits WHERE BusinessID = ?`;
-        await pool.query(deleteDepositData, [BusinessID]);
-
-        const tables = [
-          `${businessName}_expenses`,
-          `${businessName}_costs`,
-          `${businessName}_products`,
-          `${businessName}_transaction`,
-        ];
-
-        const dropQuery = `DROP TABLE IF EXISTS ${tables.join(", ")}`;
-        await pool.query(dropQuery);
+        await pool.query(`DELETE FROM bankDeposits WHERE businessId = ?`, [BusinessID]);
+        await pool.query(`DELETE FROM expenses WHERE businessId = ?`, [BusinessID]);
+        await pool.query(`DELETE FROM costs WHERE businessId = ?`, [BusinessID]);
+        await pool.query(`DELETE FROM products WHERE businessId = ?`, [BusinessID]);
+        await pool.query(`DELETE FROM Transaction WHERE businessId = ?`, [BusinessID]);
+        await pool.query(`DELETE FROM dailyTransaction WHERE businessId = ?`, [BusinessID]);
       });
 
       // return;
