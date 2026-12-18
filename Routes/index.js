@@ -11,7 +11,13 @@ const Login = require("./Login.routes.js");
 const User = require("./Users.Routes.js");
 const Debt = require("./Debt.routes.js");
 const bankDeposite = require("./BankDeposit.routes.js");
+const Sales = require("./Sales.routes.js");
+const Purchase = require("./Purchase.routes.js");
+const Balance = require("./Balance.routes.js");
 
+Router.use(Sales);
+Router.use(Purchase);
+Router.use(Balance);
 Router.use(bankDeposite);
 Router.use(Debt);
 Router.use(User);

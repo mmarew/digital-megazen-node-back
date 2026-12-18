@@ -170,7 +170,7 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
       ProductId INT NOT NULL,
       mainProductId INT,
       movementDate DATE NOT NULL,
-      sourceType ENUM('sale','purchase','broken') NOT NULL,
+      sourceType ENUM('sale','purchase','broken','adjustment') NOT NULL,
       sourceId INT NOT NULL,
       qtyChange FLOAT NOT NULL DEFAULT 0,
       registeredBy INT,
@@ -179,6 +179,19 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
       UNIQUE KEY uniq_balance_source (sourceType, sourceId),
       INDEX idx_balance_product_date (businessId, mainProductId, movementDate)
     )`);
+    // Older installs created productBalance without the 'adjustment' type.
+    const [sourceTypeColumn] = await pool.query(
+      `SELECT COLUMN_TYPE AS columnType FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'productBalance' AND COLUMN_NAME = 'sourceType'`
+    );
+    if (
+      sourceTypeColumn.length > 0 &&
+      !String(sourceTypeColumn[0].columnType || "").includes("adjustment")
+    ) {
+      await pool.query(
+        `ALTER TABLE productBalance MODIFY sourceType ENUM('sale','purchase','broken','adjustment') NOT NULL`
+      );
+    }
 
     let create = `create table if not exists employeeTable(employeeId int auto_increment, hiredDate DATETIME, userIdInEmployee int,BusinessIDEmployee int, employerId int, employeeRole varchar(300) not null default '[]', primary key(employeeId))`;
     pool

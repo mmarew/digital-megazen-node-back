@@ -204,7 +204,11 @@ const findSourceType = async (db, id) => {
 
 // Rebuild all balance rows for a business from the two source tables.
 const rebuildBalances = async (db, businessId) => {
-  await db.query(`DELETE FROM productBalance WHERE businessId = ?`, [businessId]);
+  // Keep manual adjustment rows; only derived movements are rebuilt.
+  await db.query(
+    `DELETE FROM productBalance WHERE businessId = ? AND sourceType IN ('sale','purchase','broken')`,
+    [businessId]
+  );
 
   const [sales] = await db.query(
     `SELECT * FROM salesTransaction WHERE businessId = ? ORDER BY registeredTimeDaily, saleId`,

@@ -1,0 +1,250 @@
+const { pool } = require("../Config/db.config");
+const {
+  asNumber,
+  dateKey,
+  insertSale,
+  syncSaleBalance,
+  attachInventory,
+  getBusinessLedgerRows,
+} = require("./Ledger.service");
+
+const CREDIT_LABELS = ["on credit", "credit", "credit paied", "credit paid"];
+
+const isCreditSale = (row) =>
+  asNumber(row.creditQty) > 0 ||
+  CREDIT_LABELS.includes(String(row.salesTypeValues || "").trim().toLowerCase());
+
+const shapeSale = (row) => {
+  const paymentType = isCreditSale(row) ? "credit" : "cash";
+  const qty = asNumber(row.cashQty) + asNumber(row.creditQty);
+  return {
+    ...row,
+    saleId: Number(row.saleId),
+    transactionId: Number(row.saleId),
+    transactionType: "sales",
+    paymentType,
+    qty,
+    unitPrice: asNumber(row.unitPrice),
+    amount: qty * asNumber(row.unitPrice),
+    registeredBy: row.employeeName || row.userName || row.registeredBy || null,
+  };
+};
+
+const listSales = async (query) => {
+  try {
+    const {
+      businessId,
+      saleId,
+      productId,
+      mainProductId,
+      fromDate,
+      toDate,
+      paymentType = "all",
+      search,
+      page = 1,
+      limit = 10,
+    } = query;
+
+    const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 100);
+    const safePage = Math.min(Math.max(Number(page) || 1, 1), 100000);
+    const offset = (safePage - 1) * safeLimit;
+
+    const conditions = ["s.businessId = ?"];
+    const values = [businessId];
+    if (saleId) {
+      conditions.push("s.saleId = ?");
+      values.push(saleId);
+    }
+    if (productId) {
+      conditions.push("s.ProductId = ?");
+      values.push(productId);
+    }
+    if (mainProductId) {
+      conditions.push("s.mainProductId = ?");
+      values.push(mainProductId);
+    }
+    if (fromDate) {
+      conditions.push("s.registeredTimeDaily >= ?");
+      values.push(String(fromDate).slice(0, 10));
+    }
+    if (toDate) {
+      conditions.push("s.registeredTimeDaily <= ?");
+      values.push(String(toDate).slice(0, 10));
+    }
+    if (search) {
+      conditions.push("bp.productName LIKE ?");
+      values.push(`%${search}%`);
+    }
+    const creditExpr = `(s.creditQty > 0 OR LOWER(COALESCE(s.salesTypeValues,'')) IN ('on credit','credit','credit paied','credit paid'))`;
+    if (paymentType === "credit") conditions.push(creditExpr);
+    else if (paymentType === "cash") conditions.push(`NOT ${creditExpr}`);
+
+    const fromSql = `FROM salesTransaction s
+      JOIN products bp ON bp.ProductId = s.ProductId
+      LEFT JOIN usersTable ut ON ut.userId = s.registeredBy
+      WHERE ${conditions.join(" AND ")}`;
+
+    const [countRows] = await pool.query(
+      `SELECT COUNT(*) AS total ${fromSql}`,
+      values
+    );
+    const total = Number(countRows?.[0]?.total || 0);
+
+    const [rows] = await pool.query(
+      `SELECT s.*, bp.productName, bp.productsUnitPrice, bp.productsUnitCost,
+         ut.employeeName, ut.userName
+       ${fromSql}
+       ORDER BY s.registeredTimeDaily DESC, s.saleId DESC
+       LIMIT ? OFFSET ?`,
+      [...values, safeLimit, offset]
+    );
+
+    return {
+      Message: "Success",
+      data: rows.map(shapeSale),
+      total,
+      page: safePage,
+      limit: safeLimit,
+    };
+  } catch (error) {
+    console.log("error in listSales", error);
+    return { Message: "Error", Error: error.message };
+  }
+};
+
+const getSaleById = async (id, businessId) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT s.*, bp.productName, bp.productsUnitPrice, bp.productsUnitCost,
+         ut.employeeName, ut.userName
+       FROM salesTransaction s
+       JOIN products bp ON bp.ProductId = s.ProductId
+       LEFT JOIN usersTable ut ON ut.userId = s.registeredBy
+       WHERE s.saleId = ? AND s.businessId = ? LIMIT 1`,
+      [id, businessId]
+    );
+    if (rows.length === 0) {
+      return { Message: "Error", Error: "sale not found" };
+    }
+    const shaped = shapeSale(rows[0]);
+    // Inventory is a running total, so compute it from the full ledger.
+    const ledger = await getBusinessLedgerRows(pool, businessId);
+    const match = ledger.find((row) => Number(row.dailySalesId) === Number(id));
+    if (match) shaped.inventoryItem = match.inventoryItem;
+    return { Message: "Success", data: shaped };
+  } catch (error) {
+    console.log("error in getSaleById", error);
+    return { Message: "Error", Error: error.message };
+  }
+};
+
+const createSale = async (data) => {
+  const conn = await pool.getConnection();
+  try {
+    if (
+      asNumber(data.cashQty) + asNumber(data.creditQty) <= 0 &&
+      asNumber(data.brokenQty) <= 0
+    ) {
+      return {
+        Message: "Error",
+        Error: "cashQty or creditQty must be greater than 0",
+      };
+    }
+    await conn.beginTransaction();
+    const saleId = await insertSale(conn, data);
+    await conn.commit();
+    return getSaleById(saleId, data.businessId);
+  } catch (error) {
+    await conn.rollback();
+    console.log("error in createSale", error);
+    return { Message: "Error", Error: error.message };
+  } finally {
+    conn.release();
+  }
+};
+
+const SALE_EDITABLE = [
+  "ProductId",
+  "mainProductId",
+  "registeredTimeDaily",
+  "cashQty",
+  "creditQty",
+  "brokenQty",
+  "unitPrice",
+  "salesTypeValues",
+  "creditPaymentDate",
+  "Description",
+  "itemDetailInfo",
+  "attachedFilesName",
+];
+
+const updateSale = async (id, businessId, data) => {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [existing] = await conn.query(
+      `SELECT * FROM salesTransaction WHERE saleId = ? AND businessId = ? LIMIT 1 FOR UPDATE`,
+      [id, businessId]
+    );
+    if (existing.length === 0) {
+      await conn.rollback();
+      return { Message: "Error", Error: "sale not found" };
+    }
+    const setClauses = [];
+    const values = [];
+    for (const field of SALE_EDITABLE) {
+      if (data[field] !== undefined && data[field] !== null && data[field] !== "") {
+        setClauses.push(`${field} = ?`);
+        values.push(
+          field === "registeredTimeDaily"
+            ? dateKey(data[field])
+            : data[field]
+        );
+      }
+    }
+    if (setClauses.length > 0) {
+      await conn.query(
+        `UPDATE salesTransaction SET ${setClauses.join(", ")} WHERE saleId = ? AND businessId = ?`,
+        [...values, id, businessId]
+      );
+      await syncSaleBalance(conn, id);
+    }
+    await conn.commit();
+    return getSaleById(id, businessId);
+  } catch (error) {
+    await conn.rollback();
+    console.log("error in updateSale", error);
+    return { Message: "Error", Error: error.message };
+  } finally {
+    conn.release();
+  }
+};
+
+const deleteSale = async (id, businessId) => {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.query(
+      `DELETE FROM salesTransaction WHERE saleId = ? AND businessId = ?`,
+      [id, businessId]
+    );
+    if (result.affectedRows === 0) {
+      await conn.rollback();
+      return { Message: "Error", Error: "sale not found" };
+    }
+    await conn.query(
+      `DELETE FROM productBalance WHERE sourceId = ? AND sourceType IN ('sale','broken')`,
+      [id]
+    );
+    await conn.commit();
+    return { Message: "Success", data: "deleted" };
+  } catch (error) {
+    await conn.rollback();
+    console.log("error in deleteSale", error);
+    return { Message: "Error", Error: error.message };
+  } finally {
+    conn.release();
+  }
+};
+
+module.exports = { listSales, getSaleById, createSale, updateSale, deleteSale, shapeSale };
