@@ -51,11 +51,10 @@ server.use(limiter);
 server.use(requestId);
 
 const Databases = require("./Database.js");
-Databases.createBasicTables();
 
 server.post("/", (req, res) => {
   res.end(
-    "<h1><center>This server is running well in post methods.</center></h1>"
+    "<h1><center>This server is running well in post methods.</center></h1>",
   );
 });
 
@@ -80,7 +79,7 @@ server.post(
     }
     // Proceed with the request handling
     // Add your logic here
-  }
+  },
 );
 
 server.use(Routes);
@@ -94,7 +93,7 @@ const httpServer = http.createServer(server);
 // Create a WebSocket server using the HTTP server
 const wss = new WebSocket.Server({ server: httpServer });
 
-let sendersWS = "";
+let sendersWS = null;
 wss.on("connection", function connection(ws) {
   ws.on("message", async function incoming(message) {
     // Handle received message from the client
@@ -105,9 +104,20 @@ wss.on("connection", function connection(ws) {
       if (flag == "sendMyPinViaSMS") {
         let result = await getPasswordResetPin(message.toString());
         console.log("result", result);
-        // Respond to the client
-        sendersWS.send(JSON.stringify(result));
-        ws.send("success");
+        // Forward the PIN to the connected SMS-sender client (gateway).
+        if (sendersWS && sendersWS.readyState === WebSocket.OPEN) {
+          sendersWS.send(JSON.stringify(result));
+          ws.send("success");
+        } else {
+          console.log("SMS sender websocket is not connected");
+          ws.send(
+            JSON.stringify({
+              Message: "Error",
+              Error:
+                "SMS sender is not connected. Please connect the sender device and try again.",
+            }),
+          );
+        }
       } else if (flag == "getUsersPinToSendSMS") {
         let { plainSecretkey, plainPhoneNumber } = data;
         let result = await verifyPhoneNumberOfPinSender({
@@ -130,12 +140,25 @@ wss.on("connection", function connection(ws) {
   });
 
   ws.on("close", function close() {
-    // Connection closed
+    // Clear the sender reference when that client disconnects.
+    if (ws === sendersWS) {
+      sendersWS = null;
+    }
   });
 });
 
-// Start the HTTP server
+// Start the HTTP server after ensuring the database/tables exist
 const port = process.env.SERVER_PORT || 2020;
-httpServer.listen(port, () => {
-  console.log(`Server is listening on port ${port}`);
-});
+const startServer = async () => {
+  try {
+    await Databases.createBasicTables();
+    httpServer.listen(port, () => {
+      console.log(`Server is listening on port ${port}`);
+    });
+  } catch (error) {
+    console.error("Failed to initialize database:", error);
+    process.exit(1);
+  }
+};
+
+startServer();

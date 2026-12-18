@@ -1,6 +1,15 @@
 const { pool } = require("../Config/db.config");
 const { isValidDateFormat, DateFormatter } = require("../DateFormatter");
 const { getUniqueBusinessName } = require("../Utility/UniqueBusinessName");
+
+// Accept both "YYYY-MM-DD" and ISO strings such as "2026-12-17T21:00:00.000Z"
+// while always storing a plain SQL DATE value.
+const sqlDate = (value) => {
+  if (value === null || value === undefined || value === "") return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return String(value).slice(0, 10);
+};
+
 const updateNextInventory = async ({
   dailySalesId,
   mainProductId,
@@ -106,7 +115,9 @@ let registerSinglesalesTransaction = async (body) => {
       purchasePaymentType,
     } = body;
     items = JSON.parse(items);
-    if (!debtDueDate) debtDueDate = "1900-01-01";
+    selectedDate = sqlDate(selectedDate);
+    creditPaymentDate = sqlDate(creditPaymentDate);
+    debtDueDate = debtDueDate ? sqlDate(debtDueDate) : "1900-01-01";
     // useNewCost, newUnitCost
     console.log(
       "newUnitCost ===== ",
@@ -198,24 +209,25 @@ let getDailyTransaction = async (body) => {
       userID,
       searchTarget,
       productName,
+      limit = 10,
     } = body;
     // return;
     businessName = await getUniqueBusinessName(businessId, userID);
     if (businessName == "you are not owner of this business") {
       return { data: "Error", Error: businessName };
     }
+    const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 100);
     let query = null,
       values = null;
-    if (searchTarget === "getLast10records") {
-      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  order by registeredTimeDaily desc limit 10  `;
-      values = [
-        businessId,
-      ];
-    } else if (searchTarget === "getLastRecord") {
-      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  order by dailySalesId desc limit 1  `;
-      values = [
-        businessId,
-      ];
+    // "recent" is the default list view; keep legacy names for older clients.
+    if (
+      searchTarget === "recent" ||
+      searchTarget === "getLast10records" ||
+      searchTarget === "getLastRecord"
+    ) {
+      const rowsLimit = searchTarget === "getLastRecord" ? 1 : safeLimit;
+      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  order by registeredTimeDaily desc limit ${rowsLimit}  `;
+      values = [businessId];
     } else if (
       searchTarget === "All Buy Sell and Expences" ||
       searchTarget == "All Buy And Sell only"
@@ -347,6 +359,9 @@ let updateDailyTransactions = async (body) => {
     if (isNaN(purchaseQty)) purchaseQty = 0;
     if (isNaN(salesQty)) salesQty = 0;
     if (isNaN(creditsalesQty)) creditsalesQty = 0;
+    registeredTimeDaily = sqlDate(registeredTimeDaily);
+    creditPaymentDate = sqlDate(creditPaymentDate);
+    debtDueDate = sqlDate(debtDueDate);
     // change values to number ends here
     let { mainProductId } = body;
 

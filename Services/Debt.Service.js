@@ -10,15 +10,15 @@ let getDebtData = async (body) => {
       return { data: businessName };
     }
 
-    targetStatus = `debtStatus = 'initial' or debtStatus= 'partially paid'`;
+    let targetStatus = `dailyTransaction.debtStatus = 'initial' or dailyTransaction.debtStatus = 'partially paid'`;
     if (searchTarget == "History") {
-      targetStatus += ` or debtStatus = 'fully paid' `;
+      targetStatus += ` or dailyTransaction.debtStatus = 'fully paid' `;
     }
-    let getDebtSql = `select * from dailyTransaction , products where purchasePaymentType='On debt' and (${targetStatus}) and products.ProductId = dailyTransaction.ProductId and businessId=${businessId}`;
+    let getDebtSql = `select * from dailyTransaction, products where dailyTransaction.purchasePaymentType='On debt' and (${targetStatus}) and products.ProductId = dailyTransaction.ProductId and dailyTransaction.businessId = ?`;
 
-    const [Information] = await pool.query(getDebtSql);
-    let sqlToGetPaiedMoney = `select * from debtPayment,usersTable  where businessId='${businessId}' and userId=debtPayment.paierId`;
-    const [paiedMoney] = await pool.query(sqlToGetPaiedMoney);
+    const [Information] = await pool.query(getDebtSql, [businessId]);
+    let sqlToGetPaiedMoney = `select * from debtPayment, usersTable where debtPayment.businessId = ? and usersTable.userId = debtPayment.paierId`;
+    const [paiedMoney] = await pool.query(sqlToGetPaiedMoney, [businessId]);
     return { Message: "Success", data: Information, paiedMoney };
   } catch (error) {
     console.log("error", error);

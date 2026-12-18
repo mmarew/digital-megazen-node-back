@@ -33,6 +33,7 @@ const getDailyTransaction = Joi.object({
   toDate: date(),
   productName: Joi.string().trim().max(300),
   productId: id(),
+  limit: Joi.number().integer().min(1).max(100).default(10),
 });
 
 const deleteDailyTransaction = Joi.object({

@@ -4,12 +4,16 @@ const Joi = require("joi");
  * Shared schema builders.
  *
  * IDs/amounts arrive as numbers OR strings (multipart form-data turns every
- * field into a string), dates are "YYYY-MM-DD[ HH:mm[:ss]]" strings kept as
- * strings because several services interpolate them directly into SQL.
+ * field into a string), dates are "YYYY-MM-DD[ HH:mm[:ss]]" strings or ISO
+ * strings, kept as strings because several services interpolate them directly
+ * into SQL. Empty/null-ish values are treated as "not provided".
  */
+
+const emptyValues = ["", null, "null", "undefined"];
 
 const id = () =>
   Joi.alternatives()
+    .empty(emptyValues)
     .try(
       Joi.number().integer().min(0),
       Joi.string().trim().regex(/^\d+$/),
@@ -20,6 +24,7 @@ const id = () =>
 
 const amount = () =>
   Joi.alternatives()
+    .empty(emptyValues)
     .try(
       Joi.number().min(0),
       Joi.string().trim().regex(/^\d+(\.\d+)?$/),
@@ -30,9 +35,13 @@ const amount = () =>
 
 const date = () =>
   Joi.string()
+    .empty(emptyValues)
     .trim()
-    .max(30)
-    .regex(/^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$/, "date")
+    .max(40)
+    .regex(
+      /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2})?)?$/,
+      "date",
+    )
     .messages({
       "string.pattern.name":
         "{{#label}} must be formatted YYYY-MM-DD (optionally HH:mm:ss)",

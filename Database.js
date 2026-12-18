@@ -1,6 +1,6 @@
 const { v4: uuidv4 } = require("uuid");
 let bcript = require("bcryptjs");
-const { pool, executeQuery } = require("./Config/db.config");
+const { pool, executeQuery, ensureDatabase } = require("./Config/db.config");
 const JWT = require("jsonwebtoken");
 require("dotenv").config();
 
@@ -9,6 +9,7 @@ try {
 
 let createBasicTables = async () => {
   try {
+    await ensureDatabase();
     // ── parent tables first: children carry FOREIGN KEYs to Business ──
     let creeateBusiness = `create table if not exists Business (BusinessID int auto_increment, BusinessName varchar(500), uniqueBusinessName varchar(900) not null, createdDate DATETIME, ownerId int, status varchar(300), primary key(businessId))`;
     await pool.query(creeateBusiness);
@@ -202,6 +203,7 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
   } catch (error) {
     console.log(error);
     console.log("error error error error==== ", error);
+    throw error;
   }
 };
 
