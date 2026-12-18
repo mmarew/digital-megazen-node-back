@@ -1,21 +1,17 @@
 require("dotenv").config();
 
-// Env flags are explicit for production; in non-production they default ON for
-// local development, but can always be turned OFF with USE_*=false.
-const envFlag = (value, { defaultInDev = false } = {}) => {
+// Test auth shortcuts are explicit opt-ins in every environment. A missing
+// flag never enables them.
+const envFlag = (value) => {
   if (value === "true") return true;
   if (value === "false") return false;
-  return defaultInDev && process.env.NODE_ENV !== "production";
+  return false;
 };
 
-const testOtpEnabled = envFlag(process.env.USE_TEST_OTP, {
-  defaultInDev: true,
-});
+const testOtpEnabled = envFlag(process.env.USE_TEST_OTP);
 const testOtp = process.env.TEST_OTP || "101010";
 
-const testPasswordEnabled = envFlag(process.env.USE_TEST_PASSWORD, {
-  defaultInDev: true,
-});
+const testPasswordEnabled = envFlag(process.env.USE_TEST_PASSWORD);
 const testPassword = process.env.TEST_PASSWORD || "101010";
 
 const parseCsv = (value) =>

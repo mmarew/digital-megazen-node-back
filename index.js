@@ -8,6 +8,7 @@ const WebSocket = require("ws");
 const Config = require("./Config/app.config");
 const Routes = require("./Routes/index.js");
 const requestId = require("./middleware/RequestId");
+const requestLogger = require("./middleware/RequestLogger");
 const globalErrorHandler = require("./middleware/GlobalErrorHandler");
 const {
   getPasswordResetPin,
@@ -49,6 +50,7 @@ const limiter = rateLimit({
 server.use(limiter);
 
 server.use(requestId);
+server.use(requestLogger);
 
 const Databases = require("./Database.js");
 

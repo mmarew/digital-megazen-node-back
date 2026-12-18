@@ -23,9 +23,9 @@ Router.post(
     businessName = uniqueBusinessName;
     const select = `SELECT *
                 FROM products as P, dailyTransaction AS T
-                WHERE P.ProductId = T.ProductId and T.businessId = '${businessId}'    AND  T.registeredTimeDaily  BETWEEN ? AND ?`;
+                WHERE P.ProductId = T.ProductId and T.businessId = ? AND T.registeredTimeDaily BETWEEN ? AND ?`;
 
-    const values = [fromDate, toDate];
+    const values = [businessId, fromDate, toDate];
 
     pool
       .query(select, values)
@@ -69,8 +69,11 @@ Router.post(
             console.log("mainProductId", mainProductId, "ProductId", ProductId);
             // return;
             if (!mainProductId) {
-              let sqlToSelect = `SELECT * FROM products AS P, dailyTransaction AS T WHERE  (P.mainProductId IS NULL AND P.ProductId = T.ProductId)  and T.businessId = '${businessId}' and P.businessId = '${businessId}' and (P.Status='active' || P.Status IS NULL) ORDER BY T.registeredTimeDaily desc, T.dailySalesId desc  limit 1`;
-              let [eachInventory1] = await pool.query(sqlToSelect);
+              let sqlToSelect = `SELECT * FROM products AS P, dailyTransaction AS T WHERE (P.mainProductId IS NULL AND P.ProductId = T.ProductId) and T.businessId = ? and P.businessId = ? and (P.Status='active' || P.Status IS NULL) ORDER BY T.registeredTimeDaily desc, T.dailySalesId desc limit 1`;
+              let [eachInventory1] = await pool.query(sqlToSelect, [
+                businessId,
+                businessId,
+              ]);
               console.log("eachInventory1", eachInventory1);
               if (eachInventory1.length === 0) {
                 return inventoryList.push({ ...item });

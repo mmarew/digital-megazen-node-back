@@ -78,11 +78,14 @@ let getPreviousDayInventory = async (
   businessId,
   registeredTimeDaily
 ) => {
-  let sqlToGetPrevInventori = `select * from dailyTransaction where dailySalesId<'${dailySalesId}' and registeredTimeDaily<='${DateFormatter(
-    registeredTimeDaily
-  )}' and mainProductId='${mainProductId}' and businessId='${businessId}' order by registeredTimeDaily desc, dailySalesId desc limit 1`;
+  let sqlToGetPrevInventori = `select * from dailyTransaction where dailySalesId<? and registeredTimeDaily<=? and mainProductId=? and businessId=? order by registeredTimeDaily desc, dailySalesId desc limit 1`;
 
-  let [prevResult] = await pool.query(sqlToGetPrevInventori);
+  let [prevResult] = await pool.query(sqlToGetPrevInventori, [
+    dailySalesId,
+    DateFormatter(registeredTimeDaily),
+    mainProductId,
+    businessId,
+  ]);
   let inventoryItem = 0;
   if (prevResult.length > 0) inventoryItem = prevResult[0]?.inventoryItem;
 
@@ -226,8 +229,8 @@ let getDailyTransaction = async (body) => {
       searchTarget === "getLastRecord"
     ) {
       const rowsLimit = searchTarget === "getLastRecord" ? 1 : safeLimit;
-      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  order by registeredTimeDaily desc limit ${rowsLimit}  `;
-      values = [businessId];
+      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut ON ut.userId=dt.registeredBy and bp.ProductId = dt.ProductId WHERE dt.businessId = ? order by registeredTimeDaily desc limit ?`;
+      values = [businessId, rowsLimit];
     } else if (
       searchTarget === "All Buy Sell and Expences" ||
       searchTarget == "All Buy And Sell only"
