@@ -53,7 +53,6 @@ const cleanupTestRows = async (phoneNumbers) => {
       "costs",
       "products",
       "Transaction",
-      "dailyTransaction",
       "productBalance",
       "salesTransaction",
       "purchaseTransaction",

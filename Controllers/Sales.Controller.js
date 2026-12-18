@@ -27,6 +27,7 @@ const createSale = async (req, res) => {
   const result = await SalesService.createSale({
     ...req.body,
     registeredBy: req.userID,
+    attachedFilesName: req.file?.filename || req.body.attachedFilesName,
   });
   if (result.Message === "Success") {
     return res.status(201).json(result);
@@ -38,7 +39,10 @@ const updateSale = async (req, res) => {
   const result = await SalesService.updateSale(
     req.params.id,
     req.body.businessId,
-    req.body
+    {
+      ...req.body,
+      ...(req.file?.filename ? { attachedFilesName: req.file.filename } : {}),
+    }
   );
   return send(res, result, "sale not found");
 };

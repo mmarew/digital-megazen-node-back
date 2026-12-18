@@ -103,33 +103,49 @@ const getBalanceById = async (id, businessId) => {
   }
 };
 
-// Current stock per product = sum of all balance movements.
+// Current stock per active product = sum of all balance movements. Products
+// with no movements still show up with stock 0 so screen lists stay complete.
 const getStockSummary = async (query) => {
   try {
     const { businessId, productId, mainProductId } = query;
-    const conditions = ["pb.businessId = ?"];
+    const conditions = [
+      "p.businessId = ?",
+      "(p.Status = 'active' OR p.Status IS NULL)",
+    ];
     const values = [businessId];
     if (productId) {
-      conditions.push("pb.ProductId = ?");
+      conditions.push("p.ProductId = ?");
       values.push(productId);
     }
     if (mainProductId) {
-      conditions.push("pb.mainProductId = ?");
+      conditions.push("p.mainProductId = ?");
       values.push(mainProductId);
     }
     const [rows] = await pool.query(
-      `SELECT pb.businessId, pb.ProductId, pb.mainProductId,
-         bp.productName, COALESCE(SUM(pb.qtyChange), 0) AS stock
-       FROM productBalance pb
-       JOIN products bp ON bp.ProductId = pb.ProductId
+      `SELECT p.businessId, p.ProductId, p.mainProductId, p.productName,
+         p.minimumQty, p.Status,
+         COALESCE(SUM(pb.qtyChange), 0) AS stock,
+         MAX(pb.movementDate) AS registeredTimeDaily
+       FROM products p
+       LEFT JOIN productBalance pb
+         ON pb.ProductId = p.ProductId AND pb.businessId = p.businessId
        WHERE ${conditions.join(" AND ")}
-       GROUP BY pb.businessId, pb.ProductId, pb.mainProductId, bp.productName
-       ORDER BY bp.productName ASC`,
+       GROUP BY p.businessId, p.ProductId, p.mainProductId, p.productName,
+         p.minimumQty, p.Status
+       ORDER BY p.productName ASC`,
       values
     );
     return {
       Message: "Success",
-      data: rows.map((row) => ({ ...row, stock: asNumber(row.stock) })),
+      data: rows.map((row) => {
+        const stock = asNumber(row.stock);
+        return {
+          ...row,
+          stock,
+          inventoryItem: stock,
+          businessId: row.businessId,
+        };
+      }),
     };
   } catch (error) {
     console.log("error in getStockSummary", error);

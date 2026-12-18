@@ -27,6 +27,7 @@ const createPurchase = async (req, res) => {
   const result = await PurchaseService.createPurchase({
     ...req.body,
     registeredBy: req.userID,
+    attachedFilesName: req.file?.filename || req.body.attachedFilesName,
   });
   if (result.Message === "Success") {
     return res.status(201).json(result);
@@ -38,7 +39,10 @@ const updatePurchase = async (req, res) => {
   const result = await PurchaseService.updatePurchase(
     req.params.id,
     req.body.businessId,
-    req.body
+    {
+      ...req.body,
+      ...(req.file?.filename ? { attachedFilesName: req.file.filename } : {}),
+    }
   );
   return send(res, result, "purchase not found");
 };

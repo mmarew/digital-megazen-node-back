@@ -4,6 +4,7 @@ const {
   authMiddlewareIsAdminOrEmployee,
 } = require("../middleware/Auth");
 const { validator } = require("../middleware/Validator");
+const Upload = require("../Utility/FiledataManager");
 const controller = require("../Controllers/Purchase.Controller");
 const {
   listPurchases,
@@ -33,6 +34,7 @@ router.get(
 
 router.post(
   "/Purchase",
+  Upload.single("selectedFile"),
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
   validator(createPurchase),
@@ -41,6 +43,7 @@ router.post(
 
 router.put(
   "/Purchase/:id",
+  Upload.single("newlyAttachedFile"),
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
   validator(updatePurchase),

@@ -102,9 +102,20 @@ const listPurchases = async (query) => {
       [...values, safeLimit, offset]
     );
 
+    let inventoryById = new Map();
+    if (rows.length > 0) {
+      const ledger = await getBusinessLedgerRows(pool, businessId);
+      inventoryById = new Map(
+        ledger.map((row) => [Number(row.dailySalesId), row.inventoryItem])
+      );
+    }
+
     return {
       Message: "Success",
-      data: rows.map(shapePurchase),
+      data: rows.map((row) => ({
+        ...shapePurchase(row),
+        inventoryItem: inventoryById.get(Number(row.purchaseId)),
+      })),
       total,
       page: safePage,
       limit: safeLimit,

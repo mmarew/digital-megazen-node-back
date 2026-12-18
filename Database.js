@@ -2,7 +2,6 @@ const { v4: uuidv4 } = require("uuid");
 let bcript = require("bcryptjs");
 const { pool, executeQuery, ensureDatabase } = require("./Config/db.config");
 const JWT = require("jsonwebtoken");
-const { migrateSplitLedger } = require("./Migrations/splitLedger");
 require("dotenv").config();
 
 try {
@@ -83,34 +82,6 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
 )`;
 
     let [responses] = await pool.query(createCreditCollection);
-
-    let createTableDailyTransaction = `create table if not exists dailyTransaction(dailySalesId int auto_increment,
-      registeredBy int not null,
-       mainProductId int, 
-       purchaseQty float not null default 0,
-       debtDueDate date default null,
-       purchasePaymentType enum ('On cash', 'On debt', 'By bank', 'Free gift'),
-      debtStatus ENUM('initial', 'partially paid', 'fully paid') DEFAULT 'initial',
-
-        unitPrice float not null default 0, 
-         unitCost float not null default 0, 
-        salesQty float not null default 0 ,
-         creditsalesQty float not null default 0, 
-         salesTypeValues enum('On cash','By bank','On credit','Credit paied','Partially paied'),
-         creditPaymentDate date,
-          partiallyPaidInfo JSON,
-           businessId int, 
-           ProductId int, 
-           brokenQty float, Description varchar(2000),
-            registeredTimeDaily Date,
-            itemDetailInfo varchar(9000), 
-            attachedFilesName varchar(4000),
-            inventoryItem float not null, 
-            primary key(dailySalesId))`;
-    pool
-      .query(createTableDailyTransaction)
-      .then((data) => {})
-      .catch((error) => {});
 
     // ── Split ledger tables ──
     // salesTransaction = sales only, purchaseTransaction = purchases only.
@@ -282,11 +253,6 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
       FOREIGN KEY (businessId) REFERENCES Business(BusinessID)
     )`;
     await pool.query(createTableTransaction);
-
-    // Copy old dailyTransaction rows into the split tables once. Safe to run
-    // on every start: it skips when there is no legacy data or when the new
-    // tables already hold rows.
-    await migrateSplitLedger(pool);
   } catch (error) {
     console.log(error);
     console.log("error error error error==== ", error);
@@ -416,7 +382,6 @@ const deleteBusiness = async (body) => {
     await pool.query(`DELETE FROM costs WHERE businessId=?`, [businessId]);
     await pool.query(`DELETE FROM products WHERE businessId=?`, [businessId]);
     await pool.query(`DELETE FROM Transaction WHERE businessId=?`, [businessId]);
-    await pool.query(`DELETE FROM dailyTransaction WHERE businessId=?`, [businessId]);
     await pool.query(`DELETE FROM productBalance WHERE businessId=?`, [businessId]);
     await pool.query(`DELETE FROM salesTransaction WHERE businessId=?`, [businessId]);
     await pool.query(`DELETE FROM purchaseTransaction WHERE businessId=?`, [businessId]);

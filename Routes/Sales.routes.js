@@ -4,6 +4,7 @@ const {
   authMiddlewareIsAdminOrEmployee,
 } = require("../middleware/Auth");
 const { validator } = require("../middleware/Validator");
+const Upload = require("../Utility/FiledataManager");
 const controller = require("../Controllers/Sales.Controller");
 const {
   listSales,
@@ -33,6 +34,7 @@ router.get(
 
 router.post(
   "/Sales",
+  Upload.single("selectedFile"),
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
   validator(createSale),
@@ -41,6 +43,7 @@ router.post(
 
 router.put(
   "/Sales/:id",
+  Upload.single("newlyAttachedFile"),
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,
   validator(updateSale),

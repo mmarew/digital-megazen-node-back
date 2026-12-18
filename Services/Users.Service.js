@@ -49,7 +49,6 @@ const deleteUsers = async (body) => {
         await pool.query(`DELETE FROM costs WHERE businessId = ?`, [BusinessID]);
         await pool.query(`DELETE FROM products WHERE businessId = ?`, [BusinessID]);
         await pool.query(`DELETE FROM Transaction WHERE businessId = ?`, [BusinessID]);
-        await pool.query(`DELETE FROM dailyTransaction WHERE businessId = ?`, [BusinessID]);
         await pool.query(`DELETE FROM productBalance WHERE businessId = ?`, [BusinessID]);
         await pool.query(`DELETE FROM salesTransaction WHERE businessId = ?`, [BusinessID]);
         await pool.query(`DELETE FROM purchaseTransaction WHERE businessId = ?`, [BusinessID]);
