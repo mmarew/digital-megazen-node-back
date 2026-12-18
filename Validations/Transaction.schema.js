@@ -25,6 +25,21 @@ const registerSingleSalesTransaction = Joi.object({
   Description: Joi.string().trim().max(500),
 });
 
+const transactionFilters = {
+  transactionType: Joi.string()
+    .trim()
+    .lowercase()
+    .valid("sales", "sale", "sell", "purchase", "buy", "all", "both", "unknown")
+    .default("all"),
+  paymentType: Joi.string()
+    .trim()
+    .lowercase()
+    .valid("cash", "credit", "debt", "all")
+    .default("all"),
+  limit: Joi.number().integer().min(1).max(100).default(10),
+  page: Joi.number().integer().min(1).max(10000).default(1),
+};
+
 const getDailyTransaction = Joi.object({
   businessId: id().required(),
   searchTarget: Joi.string().trim().max(80).required(),
@@ -33,7 +48,20 @@ const getDailyTransaction = Joi.object({
   toDate: date(),
   productName: Joi.string().trim().max(300),
   productId: id(),
-  limit: Joi.number().integer().min(1).max(100).default(10),
+  ...transactionFilters,
+});
+
+// GET counterpart used by the split Sales/Purchase tables. Same service as
+// getDailyTransaction, but the direction/payment filters are explicit.
+const getTransactions = Joi.object({
+  businessId: id().required(),
+  searchTarget: Joi.string().trim().max(80).default("recent"),
+  currentDates: date(),
+  fromDate: date(),
+  toDate: date(),
+  productName: Joi.string().trim().max(300),
+  productId: id(),
+  ...transactionFilters,
 });
 
 const deleteDailyTransaction = Joi.object({
@@ -84,6 +112,7 @@ const businessScopedOnly = Joi.object({
 module.exports = {
   registerSingleSalesTransaction,
   getDailyTransaction,
+  getTransactions,
   deleteDailyTransaction,
   getMultipleItemsTransaction,
   getBusinessTransactions,

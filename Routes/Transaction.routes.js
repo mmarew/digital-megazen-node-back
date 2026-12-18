@@ -22,9 +22,20 @@ const {
 } = require("../Controllers/Transaction.Controller");
 const router = express.Router();
 const { validator } = require("../middleware/Validator");
+
+const forceTransactionType = (transactionType) => (req, res, next) => {
+  Object.defineProperty(req, "query", {
+    value: { ...req.query, transactionType },
+    writable: true,
+    configurable: true,
+    enumerable: true,
+  });
+  return next();
+};
 const {
   registerSingleSalesTransaction,
   getDailyTransaction,
+  getTransactions,
   deleteDailyTransaction,
   getMultipleItemsTransaction,
   getBusinessTransactions,
@@ -57,6 +68,33 @@ router.post(
   validator(getDailyTransaction),
   getDailyTransactionController
 );
+
+// Split views. These are aliases over the same filtered service, not separate
+// database tables or duplicated business logic.
+router.get(
+  "/Transaction/getTransactions",
+  authMiddleware,
+  authMiddlewareIsAdminOrEmployee,
+  validator(getTransactions, "query"),
+  getDailyTransactionController
+);
+router.get(
+  "/Transaction/getSales",
+  authMiddleware,
+  authMiddlewareIsAdminOrEmployee,
+  forceTransactionType("sales"),
+  validator(getTransactions, "query"),
+  getDailyTransactionController
+);
+router.get(
+  "/Transaction/getPurchases",
+  authMiddleware,
+  authMiddlewareIsAdminOrEmployee,
+  forceTransactionType("purchase"),
+  validator(getTransactions, "query"),
+  getDailyTransactionController
+);
+
 router.post(
   "/Transaction/deleteDailyTransaction",
   authMiddleware,

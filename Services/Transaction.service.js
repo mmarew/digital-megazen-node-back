@@ -10,6 +10,105 @@ const sqlDate = (value) => {
   return String(value).slice(0, 10);
 };
 
+// A single row still stores both purchase and sales columns, so classify it
+// once here and expose a stable, readable shape to every caller.
+const asNumber = (value) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const normalizeTransactionType = (value) => {
+  const normalized = String(value || "all").trim().toLowerCase();
+  if (["sale", "sell", "sales"].includes(normalized)) return "sales";
+  if (["buy", "purchase", "purchases"].includes(normalized)) return "purchase";
+  if (["both", "mixed"].includes(normalized)) return "both";
+  if (["unknown", "none"].includes(normalized)) return "unknown";
+  return "all";
+};
+
+const normalizePaymentType = (value) => {
+  const normalized = String(value || "all").trim().toLowerCase();
+  if (["debt", "on debt"].includes(normalized)) return "debt";
+  if (["credit", "on credit"].includes(normalized)) return "credit";
+  if (["cash", "on cash"].includes(normalized)) return "cash";
+  return "all";
+};
+
+const creditSaleLabels = ["on credit", "credit", "credit paied", "credit paid"];
+const debtPurchaseLabels = ["on debt", "debt", "on credit", "credit"];
+
+const isCreditSaleRow = (row) =>
+  asNumber(row?.creditsalesQty) > 0 ||
+  creditSaleLabels.includes(String(row?.salesTypeValues || "").trim().toLowerCase());
+
+const isDebtPurchaseRow = (row) =>
+  debtPurchaseLabels.includes(
+    String(row?.purchasePaymentType || "").trim().toLowerCase()
+  ) ||
+  (row?.debtDueDate && String(row.debtDueDate).slice(0, 10) !== "1900-01-01");
+
+const classifyTransaction = (row) => {
+  const purchaseQty = asNumber(row?.purchaseQty);
+  const cashSalesQty = asNumber(row?.salesQty);
+  const creditSalesQty = asNumber(row?.creditsalesQty);
+  const salesQty = cashSalesQty + creditSalesQty;
+
+  let transactionType = "unknown";
+  if (purchaseQty > 0 && salesQty > 0) transactionType = "both";
+  else if (purchaseQty > 0) transactionType = "purchase";
+  else if (salesQty > 0) transactionType = "sales";
+
+  const creditSale = isCreditSaleRow(row);
+  const debtPurchase = isDebtPurchaseRow(row);
+  const paymentType =
+    transactionType === "purchase"
+      ? debtPurchase
+        ? "debt"
+        : "cash"
+      : transactionType === "sales"
+        ? creditSale
+          ? "credit"
+          : "cash"
+        : creditSale || debtPurchase
+          ? "credit"
+          : "cash";
+
+  const unitCost = asNumber(row?.unitCost);
+  const unitPrice = asNumber(row?.unitPrice);
+  const displayQty = transactionType === "purchase" ? purchaseQty : salesQty;
+  const amount =
+    transactionType === "purchase"
+      ? purchaseQty * unitCost
+      : transactionType === "sales"
+        ? salesQty * unitPrice
+        : 0;
+
+  return {
+    ...row,
+    transactionId: row.dailySalesId,
+    transactionType,
+    paymentType,
+    qty: displayQty,
+    displayQty,
+    unitPrice: transactionType === "purchase" ? unitCost : unitPrice,
+    amount,
+    transactionDate: row.registeredTimeDaily,
+    registeredBy:
+      row.employeeName || row.userName || row.registeredBy || null,
+  };
+};
+
+// One row must not be both a purchase and a sale. Returns an error message or
+// null when the quantities are valid.
+const mixedRowError = ({ purchaseQty, salesQty, creditsalesQty }) => {
+  const purchase = asNumber(purchaseQty);
+  const sales = asNumber(salesQty) + asNumber(creditsalesQty);
+  if (purchase > 0 && sales > 0) {
+    return "A single transaction cannot be both a purchase and a sale. Register them separately.";
+  }
+  return null;
+};
+
 const updateNextInventory = async ({
   dailySalesId,
   mainProductId,
@@ -139,6 +238,18 @@ let registerSinglesalesTransaction = async (body) => {
       unitPrice = Number(productsUnitPrice);
     }
     if (mainProductId == null) mainProductId = ProductId;
+
+    // One row must represent one direction. Mixed rows show up as "both" in
+    // reports, which is exactly the ambiguity the split tables are removing.
+    const mixedError = mixedRowError({
+      purchaseQty,
+      salesQty,
+      creditsalesQty: salesType === "On credit" ? salesQty : 0,
+    });
+    if (mixedError) {
+      return { Message: "Error", Error: mixedError };
+    }
+
     // let { userID } = JWT.verify(token, tokenKey);
     let salesTypeColumn = "salesQty";
     if (salesType == "On credit") {
@@ -210,77 +321,124 @@ let getDailyTransaction = async (body) => {
       currentDates,
       businessName,
       userID,
-      searchTarget,
+      searchTarget = "recent",
       productName,
       limit = 10,
+      page = 1,
     } = body;
-    // return;
+
     businessName = await getUniqueBusinessName(businessId, userID);
     if (businessName == "you are not owner of this business") {
       return { data: "Error", Error: businessName };
     }
+
+    const transactionType = normalizeTransactionType(body.transactionType);
+    const paymentType = normalizePaymentType(body.paymentType);
     const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 100);
-    let query = null,
-      values = null;
+    const safePage = Math.min(Math.max(Number(page) || 1, 1), 10000);
+    const effectiveLimit = searchTarget === "getLastRecord" ? 1 : safeLimit;
+    const offset = (safePage - 1) * effectiveLimit;
+
+    // Single flat query: a derived table over SELECT * fails in MySQL because
+    // the joined tables share column names such as businessId and ProductId.
+    const baseFrom = `FROM dailyTransaction AS dt
+      JOIN products AS bp ON bp.ProductId = dt.ProductId
+      JOIN usersTable AS ut ON ut.userId = dt.registeredBy`;
+    const selectColumns = `dt.*, bp.productName, bp.productsUnitPrice, bp.productsUnitCost, ut.employeeName, ut.userName`;
+    const conditions = ["dt.businessId = ?"];
+    const values = [businessId];
+
     // "recent" is the default list view; keep legacy names for older clients.
     if (
       searchTarget === "recent" ||
       searchTarget === "getLast10records" ||
       searchTarget === "getLastRecord"
     ) {
-      const rowsLimit = searchTarget === "getLastRecord" ? 1 : safeLimit;
-      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut ON ut.userId=dt.registeredBy and bp.ProductId = dt.ProductId WHERE dt.businessId = ? order by registeredTimeDaily desc limit ?`;
-      values = [businessId, rowsLimit];
+      // no extra filter
     } else if (
       searchTarget === "All Buy Sell and Expences" ||
       searchTarget == "All Buy And Sell only"
     ) {
-      // get all transaction without filter
-      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  AND dt.registeredTimeDaily = ?  `;
-      values = [
-        businessId,
-        DateFormatter(currentDates),
-      ];
-
       if (isValidDateFormat(fromDate) && isValidDateFormat(toDate)) {
-        query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId WHERE dt.businessId = ?  AND dt.registeredTimeDaily between '${DateFormatter(
-          fromDate
-        )}' and '${DateFormatter(toDate)}'`;
-        values = [
-          businessId,
-        ];
+        conditions.push("dt.registeredTimeDaily BETWEEN ? AND ?");
+        values.push(DateFormatter(fromDate), DateFormatter(toDate));
+      } else {
+        conditions.push("dt.registeredTimeDaily = ?");
+        values.push(DateFormatter(currentDates));
       }
     } else if (searchTarget === "getSingleTransaction") {
-      // get transaction by productName
-      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId    WHERE dt.businessId = ?  AND dt.registeredTimeDaily = ? and bp.productName like ? `;
-      values = [
-        businessId,
-        currentDates,
-        `${productName}%`,
-      ];
       if (isValidDateFormat(fromDate) && isValidDateFormat(toDate)) {
-        query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut  ON ut.userId=dt.registeredBy and  bp.ProductId = dt.ProductId WHERE dt.businessId = ?  AND dt.registeredTimeDaily between '${fromDate}' and '${toDate}' and bp.productName like ?`;
-        values = [
-          businessId,
-          `%${productName}%`,
-        ];
+        conditions.push("dt.registeredTimeDaily BETWEEN ? AND ?");
+        values.push(DateFormatter(fromDate), DateFormatter(toDate));
+        conditions.push("bp.productName LIKE ?");
+        values.push(`%${productName}%`);
+      } else {
+        conditions.push("dt.registeredTimeDaily = ?");
+        values.push(currentDates);
+        conditions.push("bp.productName LIKE ?");
+        values.push(`${productName}%`);
       }
-      // getSingleTransaction
-      // productName;
     } else if (searchTarget == "Single items Buy And Sell") {
-      // get transaction by productId
-      query = `SELECT * FROM dailyTransaction AS dt JOIN products AS bp JOIN usersTable as ut ON bp.ProductId = dt.ProductId and ut.userId = dt.registeredBy WHERE dt.businessId = ?  AND dt.ProductId =? AND   dt.registeredTimeDaily between ? and ?`;
-
-      values = [
-        businessId,
-        productId,
-        DateFormatter(fromDate),
-        DateFormatter(toDate),
-      ];
+      conditions.push("dt.ProductId = ?");
+      values.push(productId);
+      conditions.push("dt.registeredTimeDaily BETWEEN ? AND ?");
+      values.push(DateFormatter(fromDate), DateFormatter(toDate));
+    } else {
+      return {
+        data: [],
+        total: 0,
+        page: safePage,
+        limit: effectiveLimit,
+        Error: "Unsupported search target",
+      };
     }
 
-    let [rows] = await pool.query(query, values);
-    return { data: rows, getTransaction };
+    // Direction filter derived from the stored quantities.
+    const typeFilters = {
+      sales: `(COALESCE(dt.purchaseQty,0) = 0 AND (COALESCE(dt.salesQty,0) > 0 OR COALESCE(dt.creditsalesQty,0) > 0))`,
+      purchase: `(COALESCE(dt.purchaseQty,0) > 0 AND COALESCE(dt.salesQty,0) = 0 AND COALESCE(dt.creditsalesQty,0) = 0)`,
+      both: `(COALESCE(dt.purchaseQty,0) > 0 AND (COALESCE(dt.salesQty,0) > 0 OR COALESCE(dt.creditsalesQty,0) > 0))`,
+      unknown: `(COALESCE(dt.purchaseQty,0) = 0 AND COALESCE(dt.salesQty,0) = 0 AND COALESCE(dt.creditsalesQty,0) = 0)`,
+    };
+    if (transactionType !== "all" && typeFilters[transactionType]) {
+      conditions.push(typeFilters[transactionType]);
+    }
+
+    // Payment filter: credit = sales on credit, debt = purchases on debt,
+    // cash = everything else.
+    const creditSaleExpr = `(COALESCE(dt.creditsalesQty,0) > 0
+      OR LOWER(COALESCE(dt.salesTypeValues,'')) IN ('on credit','credit','credit paied','credit paid'))`;
+    const debtPurchaseExpr = `(LOWER(COALESCE(dt.purchasePaymentType,'')) IN ('on debt','debt','on credit','credit')
+      OR (dt.debtDueDate IS NOT NULL AND dt.debtDueDate <> '1900-01-01'))`;
+    if (paymentType === "credit") {
+      conditions.push(creditSaleExpr);
+    } else if (paymentType === "debt") {
+      conditions.push(debtPurchaseExpr);
+    } else if (paymentType === "cash") {
+      conditions.push(`NOT ${creditSaleExpr} AND NOT ${debtPurchaseExpr}`);
+    }
+
+    const whereSql = `WHERE ${conditions.join(" AND ")}`;
+
+    const [countRows] = await pool.query(
+      `SELECT COUNT(*) AS total ${baseFrom} ${whereSql}`,
+      values
+    );
+    const total = Number(countRows?.[0]?.total || 0);
+
+    const [rows] = await pool.query(
+      `SELECT ${selectColumns} ${baseFrom} ${whereSql} ORDER BY dt.registeredTimeDaily DESC, dt.dailySalesId DESC LIMIT ? OFFSET ?`,
+      [...values, effectiveLimit, offset]
+    );
+
+    return {
+      data: rows.map(classifyTransaction),
+      total,
+      page: safePage,
+      limit: effectiveLimit,
+      transactionType,
+      paymentType,
+    };
   } catch (error) {
     console.log("error", error);
     return { data: "error" };
@@ -362,6 +520,10 @@ let updateDailyTransactions = async (body) => {
     if (isNaN(purchaseQty)) purchaseQty = 0;
     if (isNaN(salesQty)) salesQty = 0;
     if (isNaN(creditsalesQty)) creditsalesQty = 0;
+    const mixedError = mixedRowError({ purchaseQty, salesQty, creditsalesQty });
+    if (mixedError) {
+      return { Message: "Error", Error: mixedError };
+    }
     registeredTimeDaily = sqlDate(registeredTimeDaily);
     creditPaymentDate = sqlDate(creditPaymentDate);
     debtDueDate = sqlDate(debtDueDate);
@@ -498,6 +660,15 @@ let registerTransaction = async (body) => {
       const Description = body[`Description${ProductId}`];
       const creditPaymentDate =
         body[`creditDueDate${ProductId}`] || "1900-01-01";
+
+      const mixedError = mixedRowError({
+        purchaseQty,
+        salesQty,
+        creditsalesQty,
+      });
+      if (mixedError) {
+        return { Message: "Error", Error: mixedError };
+      }
 
       const [existing] = await pool.query(sqlToCheckExisting, [
         businessId,
@@ -660,6 +831,7 @@ let updateTransactions = async (body) => {
     const setClauses = [];
     const values = [];
     for (const field of UPDATABLE_TRANSACTION_FIELDS) {
+      // validation happens below before any write
       if (
         body[field] !== undefined &&
         body[field] !== null &&
@@ -669,6 +841,16 @@ let updateTransactions = async (body) => {
         values.push(body[field]);
       }
     }
+    const nextQuantities = {
+      purchaseQty: body.purchaseQty ?? existing.purchaseQty,
+      salesQty: body.salesQty ?? existing.salesQty,
+      creditsalesQty: body.creditsalesQty ?? existing.creditsalesQty,
+    };
+    const mixedError = mixedRowError(nextQuantities);
+    if (mixedError) {
+      return { Message: "Error", Error: mixedError };
+    }
+
     const newDate = body.registeredTimeDaily || body.date || body.registrationDate;
     if (newDate) {
       setClauses.push(`registeredTimeDaily = ?`);
@@ -783,4 +965,7 @@ module.exports = {
   // deleteSales_purchase shares the exact semantics of deleteTransactions —
   // exposed under its route's name to avoid duplicating inventory logic.
   deleteSalesPurchase: deleteTransactions,
+  classifyTransaction,
+  normalizeTransactionType,
+  normalizePaymentType,
 };

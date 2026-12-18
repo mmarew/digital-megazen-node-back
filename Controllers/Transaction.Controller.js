@@ -14,9 +14,15 @@ let registerSingleSalesTransaction = async (req, res) => {
   res.json(responces);
 };
 let getDailyTransaction = async (req, res) => {
+  // POST legacy clients send filters in the body; the new GET endpoint sends
+  // them in the query string. Auth middleware always sets req.userID.
+  const params =
+    req.method === "GET"
+      ? { ...req.query, userID: req.userID }
+      : req.body;
   let responces =
     await require("../Services/Transaction.service").getDailyTransaction(
-      req.body
+      params
     );
   let { data } = responces;
   if (data == "error") return res.status(500).json(responces);
