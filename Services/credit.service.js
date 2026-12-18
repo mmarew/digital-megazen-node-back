@@ -23,63 +23,57 @@ let getCreditList = async (req) => {
     if (businessName == "you are not owner of this business") {
       return { data: businessName };
     }
-    let SelectOnCreditFromDaily = "",
-      soldInDaily_SoldOncredits = [],
-      sqlToCollectedMoneyFromSingleSales = "";
-    // select items sold in credit from daily transaction which is  on credit and all money are not collected
-    let salesTypeValues = ` salesTypeValues = 'On credit' or  salesTypeValues = 'Partially paied' or salesTypeValues = 'Partially paid' `;
-    // select items sold in credit from daily transaction which is  on credit and all money are not collected or partially collected or fully collected
-    if (creditSearchTarget == "History") {
-      salesTypeValues += `  or salesTypeValues='Credit paied' `;
-    }
-    SelectOnCreditFromDaily = `select * from dailyTransaction , products where (${salesTypeValues}) and products.ProductId = dailyTransaction.ProductId and businessId=${businessId}`;
+    const salesStatuses = ["On credit", "Partially paied", "Partially paid"];
+    if (creditSearchTarget == "History") salesStatuses.push("Credit paied");
 
-    // return;
-    productsTable = `products`;
+    // Credit sales live in salesTransaction. Aliases keep the old response
+    // shape the credit screens expect.
+    const selectSaleColumns = `s.saleId AS dailySalesId, s.businessId, s.ProductId, s.mainProductId,
+      s.registeredBy, s.registeredTimeDaily, s.cashQty AS salesQty, s.creditQty AS creditsalesQty,
+      s.unitPrice, s.salesTypeValues, s.creditPaymentDate, s.brokenQty, s.Description,
+      s.itemDetailInfo, s.attachedFilesName, s.registeredTimeDaily,
+      p.productName, p.productsUnitPrice, p.productsUnitCost, p.minimumQty`;
 
+    let creditConditions = [
+      `s.businessId = ?`,
+      `s.salesTypeValues IN (?)`,
+    ];
+    const creditValues = [businessId, salesStatuses];
     if (fromDate !== "notInDateRange" && toDate !== "notInDateRange") {
-      //Credit collecteds only from dailyTransaction in specific date
-
-      sqlToCollectedMoneyFromSingleSales = `SELECT * FROM creditCollection, dailyTransaction, ${productsTable} WHERE creditCollection.businessId='${businessId}' and creditCollection.collectionDate BETWEEN '${fromDate}' AND '${toDate}' and dailyTransaction.dailySalesId = creditCollection.transactionId   and ${productsTable}.ProductId = creditCollection.targtedProductId`;
-      //////////////////////////////////////////////////////////
-      let dateRanges = ` and registeredTimeDaily between '${fromDate}' and '${toDate}'`;
-      SelectOnCreditFromDaily += dateRanges;
+      creditConditions.push(`s.registeredTimeDaily BETWEEN ? AND ?`);
+      creditValues.push(fromDate, toDate);
     }
     if (searchTarget == "Single items Buy And Sell") {
-      SelectOnCreditFromDaily =
-        SelectOnCreditFromDaily +
-        ` and dailyTransaction.ProductId = '${ProductId}'`;
+      creditConditions.push(`s.ProductId = ?`);
+      creditValues.push(ProductId);
     }
-    let partiallyPaidInTotal = [];
-    let transactionIdList = [];
-    let FromSingleSales = [];
-    const [Information] = await pool.query(SelectOnCreditFromDaily);
-    soldInDaily_SoldOncredits = Information;
-    for (const Info of Information) {
-      const transactionId = Info.dailySalesId;
-      transactionIdList.push(transactionId);
-    }
-    // Check for date range conditions
-    if (
-      fromDate === "notInDateRange" &&
-      toDate === "notInDateRange" &&
-      transactionIdList.length > 0
-    ) {
-      sqlToCollectedMoneyFromSingleSales = `SELECT * FROM creditCollection, dailyTransaction, ${productsTable} WHERE creditCollection.businessId=? and dailyTransaction.dailySalesId = creditCollection.transactionId and ${productsTable}.ProductId = creditCollection.targtedProductId and  creditCollection.transactionId IN (?)`;
-      // Execute the query using the pool instance and sanitized transaction IDs
+    const SelectOnCreditFromDaily = `SELECT ${selectSaleColumns}
+      FROM salesTransaction s
+      JOIN products p ON p.ProductId = s.ProductId
+      WHERE ${creditConditions.join(" AND ")}`;
 
-      [FromSingleSales] = await pool.query(sqlToCollectedMoneyFromSingleSales, [
-        businessId,
-        transactionIdList,
-      ]);
-      partiallyPaidInTotal = [...FromSingleSales];
-    } else {
-      if (sqlToCollectedMoneyFromSingleSales != "")
-        [FromSingleSales] = await pool.query(
-          sqlToCollectedMoneyFromSingleSales
-        );
-      partiallyPaidInTotal = [...FromSingleSales];
+    const [Information] = await pool.query(SelectOnCreditFromDaily, creditValues);
+    const soldInDaily_SoldOncredits = Information;
+    const transactionIdList = Information.map((info) => info.dailySalesId);
+
+    const collectedSelect = `SELECT cc.*, ${selectSaleColumns}
+      FROM creditCollection cc
+      JOIN salesTransaction s ON s.saleId = cc.transactionId
+      JOIN products p ON p.ProductId = cc.targtedProductId`;
+
+    let FromSingleSales = [];
+    if (fromDate !== "notInDateRange" && toDate !== "notInDateRange") {
+      [FromSingleSales] = await pool.query(
+        `${collectedSelect} WHERE cc.businessId = ? AND cc.collectionDate BETWEEN ? AND ?`,
+        [businessId, fromDate, toDate]
+      );
+    } else if (transactionIdList.length > 0) {
+      [FromSingleSales] = await pool.query(
+        `${collectedSelect} WHERE cc.businessId = ? AND cc.transactionId IN (?)`,
+        [businessId, transactionIdList]
+      );
     }
+    const partiallyPaidInTotal = [...FromSingleSales];
     return {
       partiallyPaidInTotal,
 
@@ -138,7 +132,8 @@ let confirmPayments = async (body) => {
 
     if (tobeCollected <= 0) {
       await pool.query(
-        `UPDATE dailyTransaction SET salesTypeValues='Credit paied' WHERE dailySalesId='${dailySalesId}'`
+        `UPDATE salesTransaction SET salesTypeValues='Credit paied' WHERE saleId=?`,
+        [dailySalesId]
       );
       return {
         data: `You have collected all of your money previously. Now you can't collect money again`,
@@ -153,11 +148,13 @@ let confirmPayments = async (body) => {
 
     if (tobeCollected === Number(collectedAmount)) {
       await pool.query(
-        `UPDATE dailyTransaction SET salesTypeValues='Credit paied' WHERE dailySalesId='${dailySalesId}'`
+        `UPDATE salesTransaction SET salesTypeValues='Credit paied' WHERE saleId=?`,
+        [dailySalesId]
       );
     } else if (tobeCollected > Number(collectedAmount)) {
       await pool.query(
-        `UPDATE dailyTransaction SET salesTypeValues='Partially paid' WHERE dailySalesId='${dailySalesId}'`
+        `UPDATE salesTransaction SET salesTypeValues='Partially paid' WHERE saleId=?`,
+        [dailySalesId]
       );
     }
 

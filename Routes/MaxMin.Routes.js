@@ -1,5 +1,6 @@
 const { pool } = require("../Config/db.config");
 const { getUniqueBusinessName } = require("../Utility/UniqueBusinessName");
+const { getBusinessLedgerRows, dateKey } = require("../Services/Ledger.service");
 const { authMiddleware } = require("../middleware/Auth");
 const { validator } = require("../middleware/Validator");
 const {
@@ -21,23 +22,17 @@ Router.post(
       return res.json({ data: uniqueBusinessName });
     }
     businessName = uniqueBusinessName;
-    const select = `SELECT *
-                FROM products as P, dailyTransaction AS T
-                WHERE P.ProductId = T.ProductId and T.businessId = ? AND T.registeredTimeDaily BETWEEN ? AND ?`;
-
-    const values = [businessId, fromDate, toDate];
-
-    pool
-      .query(select, values)
-      .then(([rows]) => {
-        if (rows) {
-          return res.json({ data: rows, values });
-        }
-      })
-      .catch((error) => {
-        console.log(error);
-        res.json({ data: error });
+    try {
+      const allRows = await getBusinessLedgerRows(pool, businessId);
+      const rows = allRows.filter((row) => {
+        const key = dateKey(row.registeredTimeDaily);
+        return key >= String(fromDate).slice(0, 10) && key <= String(toDate).slice(0, 10);
       });
+      return res.json({ data: rows, values: [businessId, fromDate, toDate] });
+    } catch (error) {
+      console.log(error);
+      return res.json({ data: error });
+    }
   }
 );
 Router.post(
@@ -61,39 +56,44 @@ Router.post(
 
       if (ProductResults.length === 0) {
         return res.json({ data: inventoryList });
-      } else if (ProductResults.length > 0) {
-        // Using Promise.all to wait for all asynchronous operations to complete
-        await Promise.all(
-          ProductResults.map(async (item, index) => {
-            let { mainProductId, ProductId } = item;
-            console.log("mainProductId", mainProductId, "ProductId", ProductId);
-            // return;
-            if (!mainProductId) {
-              let sqlToSelect = `SELECT * FROM products AS P, dailyTransaction AS T WHERE (P.mainProductId IS NULL AND P.ProductId = T.ProductId) and T.businessId = ? and P.businessId = ? and (P.Status='active' || P.Status IS NULL) ORDER BY T.registeredTimeDaily desc, T.dailySalesId desc limit 1`;
-              let [eachInventory1] = await pool.query(sqlToSelect, [
-                businessId,
-                businessId,
-              ]);
-              console.log("eachInventory1", eachInventory1);
-              if (eachInventory1.length === 0) {
-                return inventoryList.push({ ...item });
-              }
-              return inventoryList.push({ ...eachInventory1[0] });
-            }
-            // console.log(mainProductId);
-            let queryToselectInventory = `SELECT * FROM products AS P, dailyTransaction AS T WHERE ((P.mainProductId = T.mainProductId AND P.mainProductId = '${mainProductId}') ) and T.businessId = '${businessId}' and P.businessId = '${businessId}' and (P.Status='active' || P.Status IS NULL) ORDER BY T.registeredTimeDaily desc, T.dailySalesId desc  limit 1`;
-            let [eachInventory] = await pool.query(queryToselectInventory);
-
-            if (eachInventory.length === 0) {
-              inventoryList.push({ ...item });
-            } else {
-              inventoryList.push({ ...eachInventory[0] });
-            }
-          })
-        );
-
-        return res.json({ data: inventoryList });
       }
+
+      const allRows = await getBusinessLedgerRows(pool, businessId);
+      // Latest row (by date, then id) for each product gives its stock.
+      const latestByProduct = new Map();
+      const latestByMain = new Map();
+      for (const row of allRows) {
+        const key = String(row.ProductId);
+        const current = latestByProduct.get(key);
+        if (
+          !current ||
+          dateKey(row.registeredTimeDaily) > dateKey(current.registeredTimeDaily) ||
+          (dateKey(row.registeredTimeDaily) === dateKey(current.registeredTimeDaily) &&
+            Number(row.dailySalesId) > Number(current.dailySalesId))
+        ) {
+          latestByProduct.set(key, row);
+        }
+        const mainKey = String(row.mainProductId ?? row.ProductId);
+        const currentMain = latestByMain.get(mainKey);
+        if (
+          !currentMain ||
+          dateKey(row.registeredTimeDaily) > dateKey(currentMain.registeredTimeDaily) ||
+          (dateKey(row.registeredTimeDaily) === dateKey(currentMain.registeredTimeDaily) &&
+            Number(row.dailySalesId) > Number(currentMain.dailySalesId))
+        ) {
+          latestByMain.set(mainKey, row);
+        }
+      }
+
+      for (const item of ProductResults) {
+        const latest = item.mainProductId
+          ? latestByProduct.get(String(item.ProductId)) ||
+            latestByMain.get(String(item.mainProductId))
+          : latestByProduct.get(String(item.ProductId));
+        inventoryList.push(latest ? { ...item, ...latest } : { ...item });
+      }
+
+      return res.json({ data: inventoryList });
     } catch (error) {
       console.log("error", error);
     }

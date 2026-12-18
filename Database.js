@@ -2,6 +2,7 @@ const { v4: uuidv4 } = require("uuid");
 let bcript = require("bcryptjs");
 const { pool, executeQuery, ensureDatabase } = require("./Config/db.config");
 const JWT = require("jsonwebtoken");
+const { migrateSplitLedger } = require("./Migrations/splitLedger");
 require("dotenv").config();
 
 try {
@@ -111,6 +112,74 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
       .then((data) => {})
       .catch((error) => {});
 
+    // ── Split ledger tables ──
+    // salesTransaction = sales only, purchaseTransaction = purchases only.
+    // productBalance = derived stock movements (one source row -> movement
+    // rows). Ids come from ledgerSequence so they are unique across both
+    // source tables.
+    await pool.query(`CREATE TABLE IF NOT EXISTS ledgerSequence (
+      seqId INT NOT NULL AUTO_INCREMENT,
+      PRIMARY KEY (seqId)
+    )`);
+
+    await pool.query(`CREATE TABLE IF NOT EXISTS salesTransaction (
+      saleId INT NOT NULL,
+      businessId INT NOT NULL,
+      ProductId INT NOT NULL,
+      mainProductId INT,
+      registeredBy INT NOT NULL,
+      registeredTimeDaily DATE NOT NULL,
+      cashQty FLOAT NOT NULL DEFAULT 0,
+      creditQty FLOAT NOT NULL DEFAULT 0,
+      brokenQty FLOAT NOT NULL DEFAULT 0,
+      unitPrice FLOAT NOT NULL DEFAULT 0,
+      salesTypeValues VARCHAR(50),
+      creditPaymentDate DATE,
+      Description VARCHAR(2000),
+      itemDetailInfo TEXT,
+      attachedFilesName VARCHAR(4000),
+      PRIMARY KEY (saleId),
+      INDEX idx_sales_business_date (businessId, registeredTimeDaily),
+      INDEX idx_sales_product_date (businessId, ProductId, registeredTimeDaily)
+    )`);
+
+    await pool.query(`CREATE TABLE IF NOT EXISTS purchaseTransaction (
+      purchaseId INT NOT NULL,
+      businessId INT NOT NULL,
+      ProductId INT NOT NULL,
+      mainProductId INT,
+      registeredBy INT NOT NULL,
+      registeredTimeDaily DATE NOT NULL,
+      purchaseQty FLOAT NOT NULL DEFAULT 0,
+      brokenQty FLOAT NOT NULL DEFAULT 0,
+      unitCost FLOAT NOT NULL DEFAULT 0,
+      purchasePaymentType VARCHAR(50),
+      debtDueDate DATE,
+      debtStatus VARCHAR(30) DEFAULT 'initial',
+      Description VARCHAR(2000),
+      itemDetailInfo TEXT,
+      attachedFilesName VARCHAR(4000),
+      PRIMARY KEY (purchaseId),
+      INDEX idx_purchase_business_date (businessId, registeredTimeDaily),
+      INDEX idx_purchase_product_date (businessId, ProductId, registeredTimeDaily)
+    )`);
+
+    await pool.query(`CREATE TABLE IF NOT EXISTS productBalance (
+      balanceId INT NOT NULL AUTO_INCREMENT,
+      businessId INT NOT NULL,
+      ProductId INT NOT NULL,
+      mainProductId INT,
+      movementDate DATE NOT NULL,
+      sourceType ENUM('sale','purchase','broken') NOT NULL,
+      sourceId INT NOT NULL,
+      qtyChange FLOAT NOT NULL DEFAULT 0,
+      registeredBy INT,
+      note VARCHAR(500),
+      PRIMARY KEY (balanceId),
+      UNIQUE KEY uniq_balance_source (sourceType, sourceId),
+      INDEX idx_balance_product_date (businessId, mainProductId, movementDate)
+    )`);
+
     let create = `create table if not exists employeeTable(employeeId int auto_increment, hiredDate DATETIME, userIdInEmployee int,BusinessIDEmployee int, employerId int, employeeRole varchar(300) not null default '[]', primary key(employeeId))`;
     pool
       .query(create)
@@ -200,6 +269,11 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
       FOREIGN KEY (businessId) REFERENCES Business(BusinessID)
     )`;
     await pool.query(createTableTransaction);
+
+    // Copy old dailyTransaction rows into the split tables once. Safe to run
+    // on every start: it skips when there is no legacy data or when the new
+    // tables already hold rows.
+    await migrateSplitLedger(pool);
   } catch (error) {
     console.log(error);
     console.log("error error error error==== ", error);
@@ -330,6 +404,9 @@ const deleteBusiness = async (body) => {
     await pool.query(`DELETE FROM products WHERE businessId=?`, [businessId]);
     await pool.query(`DELETE FROM Transaction WHERE businessId=?`, [businessId]);
     await pool.query(`DELETE FROM dailyTransaction WHERE businessId=?`, [businessId]);
+    await pool.query(`DELETE FROM productBalance WHERE businessId=?`, [businessId]);
+    await pool.query(`DELETE FROM salesTransaction WHERE businessId=?`, [businessId]);
+    await pool.query(`DELETE FROM purchaseTransaction WHERE businessId=?`, [businessId]);
 
     // Finally delete the business itself
     await pool.query(`DELETE FROM Business WHERE BusinessID=?`, [businessId]);

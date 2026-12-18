@@ -10,13 +10,21 @@ let getDebtData = async (body) => {
       return { data: businessName };
     }
 
-    let targetStatus = `dailyTransaction.debtStatus = 'initial' or dailyTransaction.debtStatus = 'partially paid'`;
-    if (searchTarget == "History") {
-      targetStatus += ` or dailyTransaction.debtStatus = 'fully paid' `;
-    }
-    let getDebtSql = `select * from dailyTransaction, products where dailyTransaction.purchasePaymentType='On debt' and (${targetStatus}) and products.ProductId = dailyTransaction.ProductId and dailyTransaction.businessId = ?`;
+    let statuses = ["initial", "partially paid"];
+    if (searchTarget == "History") statuses.push("fully paid");
+    // Debts live in purchaseTransaction; aliases keep the old response shape.
+    const getDebtSql = `SELECT p.purchaseId AS dailySalesId, p.businessId, p.ProductId,
+        p.mainProductId, p.registeredBy, p.registeredTimeDaily, p.purchaseQty,
+        p.brokenQty, p.unitCost, p.purchasePaymentType, p.debtDueDate, p.debtStatus,
+        p.Description, p.itemDetailInfo, p.attachedFilesName,
+        pr.productName, pr.productsUnitPrice, pr.productsUnitCost, pr.minimumQty
+      FROM purchaseTransaction p
+      JOIN products pr ON pr.ProductId = p.ProductId
+      WHERE p.purchasePaymentType = 'On debt'
+        AND p.debtStatus IN (?)
+        AND p.businessId = ?`;
 
-    const [Information] = await pool.query(getDebtSql, [businessId]);
+    const [Information] = await pool.query(getDebtSql, [statuses, businessId]);
     let sqlToGetPaiedMoney = `select * from debtPayment, usersTable where debtPayment.businessId = ? and usersTable.userId = debtPayment.paierId`;
     const [paiedMoney] = await pool.query(sqlToGetPaiedMoney, [businessId]);
     return { Message: "Success", data: Information, paiedMoney };
@@ -35,8 +43,11 @@ const updateStatusOfDebt = async ({ dailySalesId, tobePaid, paidAmount }) => {
   // update the dailyTransaction table to set the debt status to partially paid or fully paid depend on the paid amount
 
   try {
-    let sqlToUpdateDailyTransaction = `update dailyTransaction set debtStatus = '${Status}' where dailySalesId = ${dailySalesId}`;
-    let [updateResult] = await pool.query(sqlToUpdateDailyTransaction);
+    let sqlToUpdateDailyTransaction = `UPDATE purchaseTransaction SET debtStatus = ? WHERE purchaseId = ?`;
+    let [updateResult] = await pool.query(sqlToUpdateDailyTransaction, [
+      Status,
+      dailySalesId,
+    ]);
     return { Message: "Success" };
   } catch (error) {
     console.log("updateStatusOfDebt error", error);
@@ -44,8 +55,8 @@ const updateStatusOfDebt = async ({ dailySalesId, tobePaid, paidAmount }) => {
 };
 const getPaidMoney = async ({ dailySalesId }) => {
   // to get all the paied debt money
-  let sqlToGetPaiedMoney = `select * from debtPayment where dailySalesId=${dailySalesId}`;
-  const [paiedMoney] = await pool.query(sqlToGetPaiedMoney);
+  let sqlToGetPaiedMoney = `SELECT * FROM debtPayment WHERE dailySalesId = ?`;
+  const [paiedMoney] = await pool.query(sqlToGetPaiedMoney, [dailySalesId]);
   let previouslyPaidAmount = 0;
   // sum all the paied money
   paiedMoney.forEach((item) => {
@@ -54,8 +65,8 @@ const getPaidMoney = async ({ dailySalesId }) => {
   // paidAmount:
   console.log("previouslyPaidAmount", previouslyPaidAmount);
 
-  let sqlToGetDebts = `select purchaseQty,unitCost from dailyTransaction where dailySalesId=${dailySalesId}`;
-  let [selectData] = await pool.query(sqlToGetDebts);
+  let sqlToGetDebts = `SELECT purchaseQty, unitCost FROM purchaseTransaction WHERE purchaseId = ?`;
+  let [selectData] = await pool.query(sqlToGetDebts, [dailySalesId]);
   console.log("selectData", selectData);
   // return;
   let { purchaseQty, unitCost } = selectData[0];
@@ -173,10 +184,14 @@ let deleteDebtData = async (body) => {
     let deleteDebtdata = `delete from debtPayment where dailySalesId=?`;
     let values = [dailySalesId];
     let [results] = await pool.query(deleteDebtdata, values);
-    let sqlToDeleteTransactions = `delete from dailyTransaction where dailySalesId=?`;
+    let sqlToDeleteTransactions = `DELETE FROM purchaseTransaction WHERE purchaseId = ?`;
     let values2 = [dailySalesId];
     console.log("results", results);
     let [results2] = await pool.query(sqlToDeleteTransactions, values2);
+    await pool.query(
+      `DELETE FROM productBalance WHERE sourceId = ? AND sourceType IN ('purchase','broken')`,
+      [dailySalesId]
+    );
     console.log("results2", results2);
     return { Message: "Success", data: "deleted" };
   } catch (error) {
