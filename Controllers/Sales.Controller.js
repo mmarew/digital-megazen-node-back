@@ -49,7 +49,11 @@ const updateSale = async (req, res) => {
 
 const deleteSale = async (req, res) => {
   const businessId = req.query.businessId || req.body.businessId;
-  const result = await SalesService.deleteSale(req.params.id, businessId);
+  const result = await SalesService.deleteSale(
+    req.params.id,
+    businessId,
+    req.userID
+  );
   return send(res, result, "sale not found");
 };
 

@@ -54,6 +54,16 @@ const deleteBalance = async (req, res) => {
   return send(res, result, "balance row not found");
 };
 
+const checkStock = async (req, res) => {
+  const result = await BalanceService.checkStock(req.query.businessId);
+  return send(res, result);
+};
+
+const rebuildStock = async (req, res) => {
+  const result = await BalanceService.rebuildStock(req.body.businessId);
+  return send(res, result);
+};
+
 module.exports = {
   listBalance,
   getStockSummary,
@@ -61,4 +71,6 @@ module.exports = {
   createAdjustment,
   updateBalance,
   deleteBalance,
+  checkStock,
+  rebuildStock,
 };

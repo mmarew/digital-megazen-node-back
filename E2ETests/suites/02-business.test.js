@@ -48,7 +48,7 @@ const runBusinessTests = async () => {
   );
 
   await check("getBusiness — lists created business with ids", async () => {
-    const res = await api("POST", "/business/getBusiness", {
+    const res = await api("GET", "/business/getBusiness", {
       token: owner.token,
     });
     assertEq(res.status, 200, "status");
@@ -61,7 +61,7 @@ const runBusinessTests = async () => {
   });
 
   await check("updateBusinessName — renames the business", async () => {
-    const res = await api("POST", "/business/updateBusinessName", {
+    const res = await api("PUT", "/business/updateBusinessName", {
       token: owner.token,
       body: {
         targetBusinessId: business.businessId,
@@ -69,7 +69,7 @@ const runBusinessTests = async () => {
       },
     });
     assertEq(res.status, 200, "status");
-    const list = await api("POST", "/business/getBusiness", {
+    const list = await api("GET", "/business/getBusiness", {
       token: owner.token,
     });
     const renamed = (list.data.myBusiness || []).find(
@@ -113,9 +113,9 @@ const runBusinessTests = async () => {
   });
 
   await check("protected routes reject requests without a token", async () => {
-    const res = await api("POST", "/business/getBusiness");
+    const res = await api("GET", "/business/getBusiness");
     assertEq(res.status, 401, "status without token");
-    const bad = await api("POST", "/business/getBusiness", { token: "garbage" });
+    const bad = await api("GET", "/business/getBusiness", { token: "garbage" });
     assertEq(bad.status, 401, "status with forged token");
   });
 };

@@ -4,7 +4,7 @@ const {
   dateKey,
   insertPurchase,
   syncPurchaseBalance,
-  getBusinessLedgerRows,
+  purchaseInventoryExpr,
 } = require("./Ledger.service");
 
 const DEBT_LABELS = ["on debt", "debt", "on credit", "credit"];
@@ -16,6 +16,14 @@ const isDebtPurchase = (row) =>
   (row.debtDueDate &&
     dateKey(row.debtDueDate) !== "" &&
     dateKey(row.debtDueDate) !== "1900-01-01");
+
+const archiveReplacer = (key, value) => {
+  if (value instanceof Date) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
+  }
+  return value;
+};
 
 const shapePurchase = (row) => {
   const paymentType = isDebtPurchase(row) ? "debt" : "cash";
@@ -88,37 +96,36 @@ const listPurchases = async (query) => {
       WHERE ${conditions.join(" AND ")}`;
 
     const [countRows] = await pool.query(
-      `SELECT COUNT(*) AS total ${fromSql}`,
+      `SELECT COUNT(*) AS total,
+         COALESCE(SUM(p.purchaseQty * p.unitCost), 0) AS totalAmount,
+         COALESCE(SUM(p.purchaseQty), 0) AS totalQty
+       ${fromSql}`,
       values
     );
     const total = Number(countRows?.[0]?.total || 0);
+    const totalAmount = Number(countRows?.[0]?.totalAmount || 0);
+    const totalQty = Number(countRows?.[0]?.totalQty || 0);
 
     const [rows] = await pool.query(
       `SELECT p.*, bp.productName, bp.productsUnitPrice, bp.productsUnitCost,
-         ut.employeeName, ut.userName
+         ut.employeeName, ut.userName,
+         ${purchaseInventoryExpr} AS inventoryItem
        ${fromSql}
        ORDER BY p.registeredTimeDaily DESC, p.purchaseId DESC
        LIMIT ? OFFSET ?`,
       [...values, safeLimit, offset]
     );
 
-    let inventoryById = new Map();
-    if (rows.length > 0) {
-      const ledger = await getBusinessLedgerRows(pool, businessId);
-      inventoryById = new Map(
-        ledger.map((row) => [Number(row.dailySalesId), row.inventoryItem])
-      );
-    }
-
     return {
       Message: "Success",
       data: rows.map((row) => ({
         ...shapePurchase(row),
-        inventoryItem: inventoryById.get(Number(row.purchaseId)),
+        inventoryItem: asNumber(row.inventoryItem),
       })),
       total,
       page: safePage,
       limit: safeLimit,
+      summary: { totalAmount, totalQty },
     };
   } catch (error) {
     console.log("error in listPurchases", error);
@@ -130,7 +137,8 @@ const getPurchaseById = async (id, businessId) => {
   try {
     const [rows] = await pool.query(
       `SELECT p.*, bp.productName, bp.productsUnitPrice, bp.productsUnitCost,
-         ut.employeeName, ut.userName
+         ut.employeeName, ut.userName,
+         ${purchaseInventoryExpr} AS inventoryItem
        FROM purchaseTransaction p
        JOIN products bp ON bp.ProductId = p.ProductId
        LEFT JOIN usersTable ut ON ut.userId = p.registeredBy
@@ -141,9 +149,7 @@ const getPurchaseById = async (id, businessId) => {
       return { Message: "Error", Error: "purchase not found" };
     }
     const shaped = shapePurchase(rows[0]);
-    const ledger = await getBusinessLedgerRows(pool, businessId);
-    const match = ledger.find((row) => Number(row.dailySalesId) === Number(id));
-    if (match) shaped.inventoryItem = match.inventoryItem;
+    shaped.inventoryItem = asNumber(rows[0].inventoryItem);
     return { Message: "Success", data: shaped };
   } catch (error) {
     console.log("error in getPurchaseById", error);
@@ -233,18 +239,36 @@ const updatePurchase = async (id, businessId, data) => {
   }
 };
 
-const deletePurchase = async (id, businessId) => {
+const deletePurchase = async (id, businessId, deletedBy = null) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [result] = await conn.query(
-      `DELETE FROM purchaseTransaction WHERE purchaseId = ? AND businessId = ?`,
+    const [existing] = await conn.query(
+      `SELECT * FROM purchaseTransaction WHERE purchaseId = ? AND businessId = ? LIMIT 1`,
       [id, businessId]
     );
-    if (result.affectedRows === 0) {
+    if (existing.length === 0) {
       await conn.rollback();
       return { Message: "Error", Error: "purchase not found" };
     }
+    const [balanceRows] = await conn.query(
+      `SELECT * FROM productBalance WHERE sourceId = ? AND sourceType IN ('purchase','broken')`,
+      [id]
+    );
+    await conn.query(
+      `INSERT INTO ledgerArchive (businessId, sourceType, sourceId, payload, deletedBy, deletedAt)
+       VALUES (?, 'purchase', ?, ?, ?, NOW())`,
+      [
+        businessId,
+        id,
+        JSON.stringify({ row: existing[0], balanceRows }, archiveReplacer),
+        deletedBy,
+      ]
+    );
+    await conn.query(
+      `DELETE FROM purchaseTransaction WHERE purchaseId = ? AND businessId = ?`,
+      [id, businessId]
+    );
     await conn.query(
       `DELETE FROM productBalance WHERE sourceId = ? AND sourceType IN ('purchase','broken')`,
       [id]

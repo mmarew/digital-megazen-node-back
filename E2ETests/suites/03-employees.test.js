@@ -149,7 +149,7 @@ const runEmployeeTests = async () => {
   await check(
     "employee can authenticate protected routes with own token",
     async () => {
-      const res = await api("POST", "/business/getBusiness", {
+      const res = await api("GET", "/business/getBusiness", {
         token: employee.token,
       });
       assertEq(res.status, 200, "status");

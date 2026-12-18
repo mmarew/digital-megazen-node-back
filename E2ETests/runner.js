@@ -19,6 +19,7 @@ const SUITES = [
   ["01", "./suites/01-auth.test.js", "runAuthTests"],
   ["02", "./suites/02-business.test.js", "runBusinessTests"],
   ["03", "./suites/03-employees.test.js", "runEmployeeTests"],
+  ["04", "./suites/04-ledger.test.js", "runLedgerTests"],
 ];
 
 const filterArgs = process.argv.slice(2);
@@ -28,7 +29,9 @@ const selected = SUITES.filter(
 
 const serverUp = async () => {
   try {
-    const res = await fetch(backendURL, { signal: AbortSignal.timeout(4000) });
+    const res = await fetch(`${backendURL}/health`, {
+      signal: AbortSignal.timeout(4000),
+    });
     return res.status < 500;
   } catch {
     return false;

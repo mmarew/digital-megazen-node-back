@@ -49,7 +49,11 @@ const updatePurchase = async (req, res) => {
 
 const deletePurchase = async (req, res) => {
   const businessId = req.query.businessId || req.body.businessId;
-  const result = await PurchaseService.deletePurchase(req.params.id, businessId);
+  const result = await PurchaseService.deletePurchase(
+    req.params.id,
+    businessId,
+    req.userID
+  );
   return send(res, result, "purchase not found");
 };
 

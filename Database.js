@@ -150,6 +150,19 @@ PRIMARY KEY (bankDepositsId),FOREIGN KEY (businessId) REFERENCES Business(Busine
       UNIQUE KEY uniq_balance_source (sourceType, sourceId),
       INDEX idx_balance_product_date (businessId, mainProductId, movementDate)
     )`);
+    await pool.query(`CREATE TABLE IF NOT EXISTS ledgerArchive (
+      archiveId INT NOT NULL AUTO_INCREMENT,
+      businessId INT NOT NULL,
+      sourceType ENUM('sale','purchase') NOT NULL,
+      sourceId INT NOT NULL,
+      payload LONGTEXT NOT NULL,
+      deletedBy INT,
+      deletedAt DATETIME NOT NULL,
+      restoredAt DATETIME NULL,
+      PRIMARY KEY (archiveId),
+      INDEX idx_archive_business (businessId, deletedAt)
+    )`);
+
     // Older installs created productBalance without the 'adjustment' type.
     const [sourceTypeColumn] = await pool.query(
       `SELECT COLUMN_TYPE AS columnType FROM information_schema.COLUMNS

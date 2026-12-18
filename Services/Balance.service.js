@@ -1,5 +1,11 @@
 const { pool } = require("../Config/db.config");
-const { asNumber, dateKey, nextLedgerId } = require("./Ledger.service");
+const {
+  asNumber,
+  dateKey,
+  nextLedgerId,
+  rebuildBalances,
+  checkBalances,
+} = require("./Ledger.service");
 
 const listBalance = async (query) => {
   try {
@@ -240,6 +246,34 @@ const deleteBalance = async (id, businessId) => {
   }
 };
 
+const checkStock = async (businessId) => {
+  try {
+    const result = await checkBalances(pool, businessId);
+    return { Message: "Success", data: result };
+  } catch (error) {
+    console.log("error in checkStock", error);
+    return { Message: "Error", Error: error.message };
+  }
+};
+
+// Delete all derived stock movements and build them again from sales and
+// purchases. Manual adjustment rows are kept.
+const rebuildStock = async (businessId) => {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await rebuildBalances(conn, businessId);
+    await conn.commit();
+    return { Message: "Success", data: result };
+  } catch (error) {
+    await conn.rollback();
+    console.log("error in rebuildStock", error);
+    return { Message: "Error", Error: error.message };
+  } finally {
+    conn.release();
+  }
+};
+
 module.exports = {
   listBalance,
   getBalanceById,
@@ -247,4 +281,6 @@ module.exports = {
   createAdjustment,
   updateBalance,
   deleteBalance,
+  checkStock,
+  rebuildStock,
 };

@@ -4,18 +4,20 @@ const { deleteFiles } = require("../Utility/DeleteFiles");
 let getDeposit = async (query, body) => {
   try {
     let { businessId, toDate, fromDate, searchTarget } = query;
-    let sqlToGetDeposit = `SELECT * FROM bankDeposits,usersTable WHERE bankDeposits.businessId = '${businessId}'  and bankDeposits.depositedBy=usersTable.userId`;
+    let sqlToGetDeposit = `SELECT * FROM bankDeposits,usersTable WHERE bankDeposits.businessId = ?  and bankDeposits.depositedBy=usersTable.userId`;
+    const sqlValues = [businessId];
     /////////////////////////////////
     if (searchTarget === "getLast10records") {
       sqlToGetDeposit =
         sqlToGetDeposit + " ORDER BY bankDepositsId DESC LIMIT 10";
-    } else
+    } else {
       sqlToGetDeposit =
         sqlToGetDeposit +
-        ` and bankDeposits.depositedDate between  '${fromDate}' and
-  '${toDate}'`;
+        ` and bankDeposits.depositedDate between ? and ?`;
+      sqlValues.push(fromDate, toDate);
+    }
 
-    let [rows] = await pool.query(sqlToGetDeposit);
+    let [rows] = await pool.query(sqlToGetDeposit, sqlValues);
     return { Message: "Success", data: rows };
   } catch (error) {
     console.log("first error", error);
@@ -77,11 +79,11 @@ let deleteDeposit = async (body) => {
   let { bankDepositsId } = body;
 
   try {
-    let sqlToGetDeposit = `SELECT * FROM bankDeposits WHERE bankDepositsId = '${bankDepositsId}'`;
-    let [rows] = await pool.query(sqlToGetDeposit);
+    let sqlToGetDeposit = `SELECT * FROM bankDeposits WHERE bankDepositsId = ?`;
+    let [rows] = await pool.query(sqlToGetDeposit, [bankDepositsId]);
     if (rows.length > 0) {
-      let sql = `DELETE FROM bankDeposits WHERE bankDepositsId = '${bankDepositsId}' `;
-      let [deleteRows] = await pool.query(sql);
+      let sql = `DELETE FROM bankDeposits WHERE bankDepositsId = ?`;
+      let [deleteRows] = await pool.query(sql, [bankDepositsId]);
       if (deleteRows.affectedRows > 0) {
         return {
           Message: "Success",
@@ -114,8 +116,8 @@ let registerDeposit = async (body) => {
       depositsDescriptions,
       attachedFilesName,
     } = body;
-    let sqlToCheck = `SELECT * FROM bankDeposits WHERE clientSideUniqueId = '${clientSideUniqueId}'`;
-    let [rowOfCheck] = await pool.query(sqlToCheck);
+    let sqlToCheck = `SELECT * FROM bankDeposits WHERE clientSideUniqueId = ?`;
+    let [rowOfCheck] = await pool.query(sqlToCheck, [clientSideUniqueId]);
     if (rowOfCheck.length > 0) {
       return {
         Error: "This record is already registered before. Thank you.",
@@ -125,9 +127,17 @@ let registerDeposit = async (body) => {
     console.log("rowOfCheck", rowOfCheck);
     // return;
     let sqlToInsert = `INSERT INTO bankDeposits(clientSideUniqueId, depositedAmount,depositedDate,depositedBy,businessId,accountNumber,depositsDescriptions,
-      attachedFilesName) VALUES('${clientSideUniqueId}','${depositedAmount}','${depositedDate}','${userID}','${businessId}','${accountNumber}','${depositsDescriptions}',
-      '${attachedFilesName}')`;
-    let [rows] = await pool.query(sqlToInsert);
+      attachedFilesName) VALUES(?,?,?,?,?,?,?,?)`;
+    let [rows] = await pool.query(sqlToInsert, [
+      clientSideUniqueId,
+      depositedAmount,
+      depositedDate,
+      userID,
+      businessId,
+      accountNumber ?? null,
+      depositsDescriptions ?? null,
+      attachedFilesName ?? null,
+    ]);
     console.log("rows", rows);
     if (rows.affectedRows > 0)
       return { Message: "Success", data: "data registered successfully" };

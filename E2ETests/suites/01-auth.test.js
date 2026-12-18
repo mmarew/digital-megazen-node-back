@@ -3,23 +3,27 @@ const jwt = require("jsonwebtoken");
 require("dotenv").config({ path: require("path").resolve(__dirname, "../../.env") });
 const { usersData } = require("../constants");
 const { api, assertEq, check, matrix } = require("../Utils");
+const { query } = require("../db");
 
 const signToken = (userID) => jwt.sign({ userID }, process.env.tokenKey);
 
 const decodeJwt = (token) =>
   JSON.parse(Buffer.from(token.split(".")[1], "base64").toString());
 
-// GET /requestPasswordReset/ marks every pending pin as sent and returns
-// [{ phoneNumber, pinCode }] (possibly including other users' rows)
+// The public pin-list endpoint was removed for security. Tests read the pin
+// straight from the database, like an SMS provider would receive it.
 const fetchPin = async (phoneNumber) => {
-  const res = await api("GET", "/requestPasswordReset/");
-  assertEq(res.status, 200, "requestPasswordReset status");
-  const list = Array.isArray(res.data) ? res.data : [res.data];
-  const mine = list.find((r) => r.phoneNumber === phoneNumber);
-  if (!mine || mine.pinCode === "notFound") {
+  const rows = await query(
+    `SELECT uc.passwordResetPin AS passwordResetPin
+     FROM userCredential uc
+     JOIN usersTable ut ON ut.userId = uc.userId
+     WHERE ut.phoneNumber = ? LIMIT 1`,
+    [phoneNumber]
+  );
+  if (rows.length === 0 || !rows[0].passwordResetPin) {
     throw new Error(`pin not found for ${phoneNumber}`);
   }
-  return String(mine.pinCode);
+  return String(rows[0].passwordResetPin);
 };
 
 const runAuthTests = async () => {

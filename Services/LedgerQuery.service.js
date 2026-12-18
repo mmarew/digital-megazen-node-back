@@ -4,6 +4,7 @@ const {
   dateKey,
   getBusinessLedgerRows,
   getLedgerRowById,
+  LEDGER_SELECT,
 } = require("./Ledger.service");
 
 const creditSaleLabels = ["on credit", "credit", "credit paied", "credit paid"];
@@ -96,67 +97,77 @@ const listLedger = async (query) => {
     const safePage = Math.min(Math.max(Number(page) || 1, 1), 100000);
     const offset = (safePage - 1) * safeLimit;
 
-    const allRows = await getBusinessLedgerRows(pool, businessId);
-    let rows = allRows;
-
+    // Filter, count, sum, and paginate in SQL over the unified ledger. This
+    // keeps the endpoint fast when a business has many years of rows.
+    const outerConditions = ["1 = 1"];
+    const outerValues = [];
     if (fromDate) {
-      const from = String(fromDate).slice(0, 10);
-      rows = rows.filter((row) => dateKey(row.registeredTimeDaily) >= from);
+      outerConditions.push("l.registeredTimeDaily >= ?");
+      outerValues.push(String(fromDate).slice(0, 10));
     }
     if (toDate) {
-      const to = String(toDate).slice(0, 10);
-      rows = rows.filter((row) => dateKey(row.registeredTimeDaily) <= to);
+      outerConditions.push("l.registeredTimeDaily <= ?");
+      outerValues.push(String(toDate).slice(0, 10));
     }
     if (productId) {
-      rows = rows.filter((row) => String(row.ProductId) === String(productId));
+      outerConditions.push("l.ProductId = ?");
+      outerValues.push(productId);
     }
     if (mainProductId) {
-      rows = rows.filter(
-        (row) => String(row.mainProductId) === String(mainProductId)
-      );
+      outerConditions.push("l.mainProductId = ?");
+      outerValues.push(mainProductId);
     }
     if (search) {
-      const needle = String(search).toLowerCase();
-      rows = rows.filter((row) =>
-        String(row.productName || "")
-          .toLowerCase()
-          .includes(needle)
-      );
+      outerConditions.push("l.productName LIKE ?");
+      outerValues.push(`%${search}%`);
     }
     if (["sales", "sale", "sell"].includes(transactionType)) {
-      rows = rows.filter((row) => classifyTransaction(row).transactionType === "sales");
+      outerConditions.push("l.sourceType = 'sales'");
     } else if (["purchase", "purchases", "buy"].includes(transactionType)) {
-      rows = rows.filter(
-        (row) => classifyTransaction(row).transactionType === "purchase"
-      );
+      outerConditions.push("l.sourceType = 'purchase'");
     }
-    if (paymentType === "credit") {
-      rows = rows.filter(isCreditSaleRow);
-    } else if (paymentType === "debt") {
-      rows = rows.filter(isDebtPurchaseRow);
-    } else if (paymentType === "cash") {
-      rows = rows.filter(
-        (row) => !isCreditSaleRow(row) && !isDebtPurchaseRow(row)
-      );
+    const creditExpr = `(COALESCE(l.creditsalesQty,0) > 0
+      OR LOWER(COALESCE(l.salesTypeValues,'')) IN ('on credit','credit','credit paied','credit paid'))`;
+    const debtExpr = `(LOWER(COALESCE(l.purchasePaymentType,'')) IN ('on debt','debt','on credit','credit')
+      OR (l.debtDueDate IS NOT NULL AND l.debtDueDate <> '1900-01-01'))`;
+    if (paymentType === "credit") outerConditions.push(creditExpr);
+    else if (paymentType === "debt") outerConditions.push(debtExpr);
+    else if (paymentType === "cash") {
+      outerConditions.push(`NOT ${creditExpr} AND NOT ${debtExpr}`);
     }
 
-    rows.sort((a, b) => {
-      const dateCompare = dateKey(b.registeredTimeDaily).localeCompare(
-        dateKey(a.registeredTimeDaily)
-      );
-      if (dateCompare !== 0) return dateCompare;
-      return Number(b.dailySalesId) - Number(a.dailySalesId);
-    });
+    const whereSql = `WHERE ${outerConditions.join(" AND ")}`;
+    const innerValues = [businessId, businessId];
 
-    const total = rows.length;
-    const pageRows = rows.slice(offset, offset + safeLimit);
+    const [aggRows] = await pool.query(
+      `SELECT COUNT(*) AS total,
+         COALESCE(SUM(CASE WHEN l.sourceType = 'sales'
+           THEN (COALESCE(l.salesQty,0) + COALESCE(l.creditsalesQty,0)) * l.unitPrice
+           ELSE 0 END), 0) AS salesAmount,
+         COALESCE(SUM(CASE WHEN l.sourceType = 'purchase'
+           THEN l.purchaseQty * l.unitCost
+           ELSE 0 END), 0) AS purchaseAmount
+       FROM (${LEDGER_SELECT}) AS l ${whereSql}`,
+      [...innerValues, ...outerValues]
+    );
+    const total = Number(aggRows?.[0]?.total || 0);
+    const salesAmount = Number(aggRows?.[0]?.salesAmount || 0);
+    const purchaseAmount = Number(aggRows?.[0]?.purchaseAmount || 0);
+
+    const [rows] = await pool.query(
+      `SELECT l.* FROM (${LEDGER_SELECT}) AS l ${whereSql}
+       ORDER BY l.registeredTimeDaily DESC, l.dailySalesId DESC
+       LIMIT ? OFFSET ?`,
+      [...innerValues, ...outerValues, safeLimit, offset]
+    );
 
     return {
       Message: "Success",
-      data: pageRows.map(classifyTransaction),
+      data: rows.map(classifyTransaction),
       total,
       page: safePage,
       limit: safeLimit,
+      summary: { salesAmount, purchaseAmount },
     };
   } catch (error) {
     console.log("error in listLedger", error);

@@ -120,8 +120,8 @@ let confirmPayments = async (body) => {
 
     let previouslycollectedAmount = 0;
 
-    const selectQuery = `SELECT * FROM creditCollection WHERE transactionId='${dailySalesId}' AND businessId='${businessId}' AND registrationSource='Single'`;
-    const [results] = await pool.query(selectQuery);
+    const selectQuery = `SELECT * FROM creditCollection WHERE transactionId = ? AND businessId = ? AND registrationSource = 'Single'`;
+    const [results] = await pool.query(selectQuery, [dailySalesId, businessId]);
 
     results.forEach((result) => {
       previouslycollectedAmount += Number(result.collectionAmount);
@@ -159,9 +159,17 @@ let confirmPayments = async (body) => {
     }
 
     const InsertQuery = `INSERT INTO creditCollection (collectedBy,collectionDate, collectionAmount, transactionId,  businessId, targtedProductId,collectionAttachedFiles ) 
-    VALUES ('${userID}','${creditPaymentDate}', '${collectedAmount}',  '${dailySalesId}',  '${businessId}', '${ProductId}','${attachedFilesName}')`;
+    VALUES (?,?,?,?,?,?,?)`;
 
-    const [response] = await pool.query(InsertQuery);
+    const [response] = await pool.query(InsertQuery, [
+      userID,
+      creditPaymentDate,
+      collectedAmount,
+      dailySalesId,
+      businessId,
+      ProductId,
+      attachedFilesName ?? null,
+    ]);
     console.log("response9999999999", response);
     if (response.affectedRows > 0) {
       return { Message: "success", data: "SUCCESS" };

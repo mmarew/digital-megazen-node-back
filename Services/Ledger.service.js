@@ -316,6 +316,20 @@ const attachInventory = (rows) => {
   return rows;
 };
 
+// Stock at a row = sum of all balance movements up to that row's date and id.
+// This runs inside SQL so lists do not have to load every row of a business.
+const saleInventoryExpr = `(SELECT COALESCE(SUM(pb.qtyChange), 0) FROM productBalance pb
+    WHERE pb.businessId = s.businessId
+      AND pb.mainProductId = COALESCE(s.mainProductId, s.ProductId)
+      AND (pb.movementDate < s.registeredTimeDaily
+        OR (pb.movementDate = s.registeredTimeDaily AND pb.sourceId <= s.saleId)))`;
+
+const purchaseInventoryExpr = `(SELECT COALESCE(SUM(pb.qtyChange), 0) FROM productBalance pb
+    WHERE pb.businessId = p.businessId
+      AND pb.mainProductId = COALESCE(p.mainProductId, p.ProductId)
+      AND (pb.movementDate < p.registeredTimeDaily
+        OR (pb.movementDate = p.registeredTimeDaily AND pb.sourceId <= p.purchaseId)))`;
+
 const LEDGER_SELECT = `
   SELECT
     s.saleId AS dailySalesId,
@@ -328,7 +342,8 @@ const LEDGER_SELECT = `
     s.registeredTimeDaily, s.itemDetailInfo, s.attachedFilesName,
     'sales' AS sourceType,
     bp.productName, bp.productsUnitPrice, bp.productsUnitCost,
-    ut.employeeName, ut.userName
+    ut.employeeName, ut.userName,
+    ${saleInventoryExpr} AS inventoryItem
   FROM salesTransaction s
   JOIN products bp ON bp.ProductId = s.ProductId
   JOIN usersTable ut ON ut.userId = s.registeredBy
@@ -345,7 +360,8 @@ const LEDGER_SELECT = `
     p.registeredTimeDaily, p.itemDetailInfo, p.attachedFilesName,
     'purchase' AS sourceType,
     bp.productName, bp.productsUnitPrice, bp.productsUnitCost,
-    ut.employeeName, ut.userName
+    ut.employeeName, ut.userName,
+    ${purchaseInventoryExpr} AS inventoryItem
   FROM purchaseTransaction p
   JOIN products bp ON bp.ProductId = p.ProductId
   JOIN usersTable ut ON ut.userId = p.registeredBy
@@ -354,7 +370,58 @@ const LEDGER_SELECT = `
 // All rows of one business in the old dailyTransaction shape, with stock.
 const getBusinessLedgerRows = async (db, businessId) => {
   const [rows] = await db.query(LEDGER_SELECT, [businessId, businessId]);
-  return attachInventory(rows);
+  return rows.map((row) => ({ ...row, inventoryItem: asNumber(row.inventoryItem) }));
+};
+
+// Compare productBalance totals with totals rebuilt from the two source
+// tables. Used by the stock check screen.
+const checkBalances = async (db, businessId) => {
+  const [sales] = await db.query(
+    `SELECT * FROM salesTransaction WHERE businessId = ?`,
+    [businessId]
+  );
+  const [purchases] = await db.query(
+    `SELECT * FROM purchaseTransaction WHERE businessId = ?`,
+    [businessId]
+  );
+  const expected = {};
+  const addExpected = (key, qty) => {
+    expected[key] = asNumber(expected[key]) + qty;
+  };
+  for (const sale of sales) {
+    const key = String(sale.mainProductId ?? sale.ProductId);
+    addExpected(key, -(asNumber(sale.cashQty) + asNumber(sale.creditQty)));
+    addExpected(key, -asNumber(sale.brokenQty));
+  }
+  for (const purchase of purchases) {
+    const key = String(purchase.mainProductId ?? purchase.ProductId);
+    addExpected(key, asNumber(purchase.purchaseQty));
+    addExpected(key, -asNumber(purchase.brokenQty));
+  }
+  const [actualRows] = await db.query(
+    `SELECT COALESCE(mainProductId, ProductId) AS productKey,
+       COALESCE(SUM(qtyChange), 0) AS stock, COUNT(*) AS movements
+     FROM productBalance WHERE businessId = ?
+     GROUP BY COALESCE(mainProductId, ProductId)`,
+    [businessId]
+  );
+  const actual = {};
+  for (const row of actualRows) actual[String(row.productKey)] = row;
+  const keys = new Set([...Object.keys(expected), ...Object.keys(actual)]);
+  const mismatches = [];
+  for (const key of keys) {
+    const expectedStock = asNumber(expected[key]);
+    const actualStock = asNumber(actual[key]?.stock);
+    if (Math.abs(expectedStock - actualStock) > 1e-6) {
+      mismatches.push({
+        productKey: key,
+        expectedStock,
+        actualStock,
+        difference: expectedStock - actualStock,
+      });
+    }
+  }
+  return { consistent: mismatches.length === 0, mismatches };
 };
 
 // One row (sale or purchase) in the old dailyTransaction shape.
@@ -389,6 +456,10 @@ const getLedgerRowById = async (db, id) => {
 module.exports = {
   asNumber,
   dateKey,
+  LEDGER_SELECT,
+  saleInventoryExpr,
+  purchaseInventoryExpr,
+  checkBalances,
   nextLedgerId,
   insertSale,
   insertPurchase,

@@ -4,8 +4,7 @@ const {
   dateKey,
   insertSale,
   syncSaleBalance,
-  attachInventory,
-  getBusinessLedgerRows,
+  saleInventoryExpr,
 } = require("./Ledger.service");
 
 const CREDIT_LABELS = ["on credit", "credit", "credit paied", "credit paid"];
@@ -13,6 +12,14 @@ const CREDIT_LABELS = ["on credit", "credit", "credit paied", "credit paid"];
 const isCreditSale = (row) =>
   asNumber(row.creditQty) > 0 ||
   CREDIT_LABELS.includes(String(row.salesTypeValues || "").trim().toLowerCase());
+
+const archiveReplacer = (key, value) => {
+  if (value instanceof Date) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
+  }
+  return value;
+};
 
 const shapeSale = (row) => {
   const paymentType = isCreditSale(row) ? "credit" : "cash";
@@ -85,37 +92,36 @@ const listSales = async (query) => {
       WHERE ${conditions.join(" AND ")}`;
 
     const [countRows] = await pool.query(
-      `SELECT COUNT(*) AS total ${fromSql}`,
+      `SELECT COUNT(*) AS total,
+         COALESCE(SUM((s.cashQty + s.creditQty) * s.unitPrice), 0) AS totalAmount,
+         COALESCE(SUM(s.cashQty + s.creditQty), 0) AS totalQty
+       ${fromSql}`,
       values
     );
     const total = Number(countRows?.[0]?.total || 0);
+    const totalAmount = Number(countRows?.[0]?.totalAmount || 0);
+    const totalQty = Number(countRows?.[0]?.totalQty || 0);
 
     const [rows] = await pool.query(
       `SELECT s.*, bp.productName, bp.productsUnitPrice, bp.productsUnitCost,
-         ut.employeeName, ut.userName
+         ut.employeeName, ut.userName,
+         ${saleInventoryExpr} AS inventoryItem
        ${fromSql}
        ORDER BY s.registeredTimeDaily DESC, s.saleId DESC
        LIMIT ? OFFSET ?`,
       [...values, safeLimit, offset]
     );
 
-    let inventoryById = new Map();
-    if (rows.length > 0) {
-      const ledger = await getBusinessLedgerRows(pool, businessId);
-      inventoryById = new Map(
-        ledger.map((row) => [Number(row.dailySalesId), row.inventoryItem])
-      );
-    }
-
     return {
       Message: "Success",
       data: rows.map((row) => ({
         ...shapeSale(row),
-        inventoryItem: inventoryById.get(Number(row.saleId)),
+        inventoryItem: asNumber(row.inventoryItem),
       })),
       total,
       page: safePage,
       limit: safeLimit,
+      summary: { totalAmount, totalQty },
     };
   } catch (error) {
     console.log("error in listSales", error);
@@ -127,7 +133,8 @@ const getSaleById = async (id, businessId) => {
   try {
     const [rows] = await pool.query(
       `SELECT s.*, bp.productName, bp.productsUnitPrice, bp.productsUnitCost,
-         ut.employeeName, ut.userName
+         ut.employeeName, ut.userName,
+         ${saleInventoryExpr} AS inventoryItem
        FROM salesTransaction s
        JOIN products bp ON bp.ProductId = s.ProductId
        LEFT JOIN usersTable ut ON ut.userId = s.registeredBy
@@ -138,10 +145,7 @@ const getSaleById = async (id, businessId) => {
       return { Message: "Error", Error: "sale not found" };
     }
     const shaped = shapeSale(rows[0]);
-    // Inventory is a running total, so compute it from the full ledger.
-    const ledger = await getBusinessLedgerRows(pool, businessId);
-    const match = ledger.find((row) => Number(row.dailySalesId) === Number(id));
-    if (match) shaped.inventoryItem = match.inventoryItem;
+    shaped.inventoryItem = asNumber(rows[0].inventoryItem);
     return { Message: "Success", data: shaped };
   } catch (error) {
     console.log("error in getSaleById", error);
@@ -162,6 +166,25 @@ const createSale = async (data) => {
       };
     }
     await conn.beginTransaction();
+    const qty = asNumber(data.cashQty) + asNumber(data.creditQty);
+    const allowNegative =
+      data.allowNegativeStock === true || data.allowNegativeStock === "true";
+    if (!allowNegative && qty > 0) {
+      const productKey = data.mainProductId ?? data.ProductId;
+      const [stockRows] = await conn.query(
+        `SELECT COALESCE(SUM(qtyChange), 0) AS stock FROM productBalance
+         WHERE businessId = ? AND COALESCE(mainProductId, ProductId) = ?`,
+        [data.businessId, productKey]
+      );
+      const available = asNumber(stockRows?.[0]?.stock);
+      if (qty > available) {
+        await conn.rollback();
+        return {
+          Message: "Error",
+          Error: `Not enough stock. Available: ${available}, requested: ${qty}. Buy stock first or confirm to sell with negative stock.`,
+        };
+      }
+    }
     const saleId = await insertSale(conn, data);
     await conn.commit();
     return getSaleById(saleId, data.businessId);
@@ -231,18 +254,37 @@ const updateSale = async (id, businessId, data) => {
   }
 };
 
-const deleteSale = async (id, businessId) => {
+const deleteSale = async (id, businessId, deletedBy = null) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [result] = await conn.query(
-      `DELETE FROM salesTransaction WHERE saleId = ? AND businessId = ?`,
+    const [existing] = await conn.query(
+      `SELECT * FROM salesTransaction WHERE saleId = ? AND businessId = ? LIMIT 1`,
       [id, businessId]
     );
-    if (result.affectedRows === 0) {
+    if (existing.length === 0) {
       await conn.rollback();
       return { Message: "Error", Error: "sale not found" };
     }
+    const [balanceRows] = await conn.query(
+      `SELECT * FROM productBalance WHERE sourceId = ? AND sourceType IN ('sale','broken')`,
+      [id]
+    );
+    // Keep a copy so a wrong delete can be restored.
+    await conn.query(
+      `INSERT INTO ledgerArchive (businessId, sourceType, sourceId, payload, deletedBy, deletedAt)
+       VALUES (?, 'sale', ?, ?, ?, NOW())`,
+      [
+        businessId,
+        id,
+        JSON.stringify({ row: existing[0], balanceRows }, archiveReplacer),
+        deletedBy,
+      ]
+    );
+    await conn.query(
+      `DELETE FROM salesTransaction WHERE saleId = ? AND businessId = ?`,
+      [id, businessId]
+    );
     await conn.query(
       `DELETE FROM productBalance WHERE sourceId = ? AND sourceType IN ('sale','broken')`,
       [id]

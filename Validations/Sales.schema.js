@@ -33,7 +33,12 @@ const saleFields = {
   attachedFilesName: Joi.string().max(4000).allow("", null),
 };
 
-const createSale = Joi.object({ ...saleFields });
+const createSale = Joi.object({
+  ...saleFields,
+  allowNegativeStock: Joi.alternatives()
+    .try(Joi.boolean(), Joi.string().trim().lowercase().valid("true", "false"))
+    .default(false),
+});
 
 const updateSale = Joi.object({
   businessId: id().required(),

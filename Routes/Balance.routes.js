@@ -25,6 +25,22 @@ router.get(
 );
 
 router.get(
+  "/Balance/check",
+  authMiddleware,
+  authMiddlewareIsAdminOrEmployee,
+  validator(balanceScoped, "query"),
+  controller.checkStock
+);
+
+router.post(
+  "/Balance/rebuild",
+  authMiddleware,
+  authMiddlewareIsAdminOrEmployee,
+  validator(balanceScoped),
+  controller.rebuildStock
+);
+
+router.get(
   "/Balance",
   authMiddleware,
   authMiddlewareIsAdminOrEmployee,

@@ -21,10 +21,14 @@ const api = async (
     }
   }
 
+  const methodUpper = method.toUpperCase();
   let payload;
   const headers = {};
   if (form) {
     payload = form; // native FormData -> fetch sets multipart boundary
+  } else if (methodUpper === "GET") {
+    // fetch does not allow a body on GET; auth middleware reads query.token
+    if (token) url.searchParams.set("token", token);
   } else if (body !== undefined || token) {
     // authMiddleware reads req.body.token, so authenticated requests must
     // always carry a JSON body even when there is no other payload
@@ -33,7 +37,7 @@ const api = async (
   }
 
   const res = await fetch(url, {
-    method: method.toUpperCase(),
+    method: methodUpper,
     headers,
     body: payload,
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),

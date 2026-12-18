@@ -1,19 +1,21 @@
+const { pool } = require("../Config/db.config");
+
 const addCashOnHand = async ({ businessId, amount }) => {
   try {
-    let sqlTogetCashOnHand = `select cashOnHandAmount from CashOnHand where businessId='${businessId}'`;
+    let sqlTogetCashOnHand = `select cashOnHandAmount from CashOnHand where businessId = ?`;
 
-    let [result] = await pool.query(sqlTogetCashOnHand);
+    let [result] = await pool.query(sqlTogetCashOnHand, [businessId]);
 
     if (result.length > 0) {
       let { cashOnHandAmount } = result[0];
       let newAmount = cashOnHandAmount + amount;
-      const updateSql = `update CashOnHand set cashOnHand=${newAmount} where businessId='${businessId}'`;
-      await pool.query(updateSql);
+      const updateSql = `update CashOnHand set cashOnHand = ? where businessId = ?`;
+      await pool.query(updateSql, [newAmount, businessId]);
 
       return { Message: "Success", CashOnHand: newAmount };
     } else {
-      const insertSql = `insert into CashOnHand(businessId,cashOnHand) values('${businessId}',${amount})`;
-      await pool.query(insertSql);
+      const insertSql = `insert into CashOnHand(businessId,cashOnHand) values(?,?)`;
+      await pool.query(insertSql, [businessId, amount]);
 
       return { Message: "Success", CashOnHand: amount };
     }
@@ -24,13 +26,13 @@ const addCashOnHand = async ({ businessId, amount }) => {
 };
 const deductCashOnHand = async ({ businessId, amount }) => {
   try {
-    let sqlTogetCashOnHand = `select cashOnHandAmount from CashOnHand where businessId='${businessId}'`;
-    let [result] = await pool.query(sqlTogetCashOnHand);
+    let sqlTogetCashOnHand = `select cashOnHandAmount from CashOnHand where businessId = ?`;
+    let [result] = await pool.query(sqlTogetCashOnHand, [businessId]);
     if (result.length > 0) {
       let { cashOnHandAmount } = result[0];
       let newAmount = cashOnHandAmount - amount;
-      const updateSql = `update CashOnHand set cashOnHand=${newAmount} where businessId='${businessId}'`;
-      await pool.query(updateSql);
+      const updateSql = `update CashOnHand set cashOnHand = ? where businessId = ?`;
+      await pool.query(updateSql, [newAmount, businessId]);
       return { Message: "Success", CashOnHand: newAmount };
     } else {
       return { Message: "Error", Error: "Cash on hand not found" };

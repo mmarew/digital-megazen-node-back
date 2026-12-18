@@ -95,8 +95,8 @@ const searchProducts = async (body, query) => {
       ) {
         return { data: businessName };
       }
-      let select = `select * from usersTable where userId='${userID}'`;
-      let [rows] = await pool.query(select);
+      let select = `select * from usersTable where userId = ?`;
+      let [rows] = await pool.query(select, [userID]);
       if (rows.length == 0) {
         return {
           data: "Error",
