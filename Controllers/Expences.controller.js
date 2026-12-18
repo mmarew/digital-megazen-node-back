@@ -28,6 +28,9 @@ let getExpTransactions = async (req, res) => {
 };
 let AddExpencesItems = async (req, res) => {
   let Results = await serviceData.AddExpencesItems(req.body);
+  if (Results?.error || Results?.Type === "error") {
+    return res.status(500).json(Results);
+  }
   res.json(Results);
 };
 let registerExpenseTransaction = async (req, res) => {

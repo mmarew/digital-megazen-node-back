@@ -154,11 +154,12 @@ async function inserExpencesItem({
       return { data: "already registered before" };
     } else {
       const insertQuery =
-        "INSERT INTO costs (costName, registeredBy, expItemRegistrationDate, businessId) VALUES (?, ?, ?, ?)";
+        "INSERT INTO costs (costName, registeredBy, expItemRegistrationDate, unitCost, businessId) VALUES (?, ?, ?, ?, ?)";
       const insertValues = [
         sanitizedCostName,
         userID,
         registrationDate,
+        0,
         businessId,
       ];
 

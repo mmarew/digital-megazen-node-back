@@ -24,10 +24,10 @@ Router.post(
   validator(createBusiness),
   createBusinessController
 );
-Router.post(
+Router.get(
   "/business/getBusiness",
   authMiddleware,
-  validator(getBusiness),
+  validator(getBusiness, "query"),
   getBusinessController
 );
 Router.post(
@@ -37,7 +37,7 @@ Router.post(
   validator(deleteBusiness),
   deleteBusinessController
 );
-Router.post(
+Router.put(
   "/business/updateBusinessName",
   authMiddleware,
   validator(updateBusinessName),

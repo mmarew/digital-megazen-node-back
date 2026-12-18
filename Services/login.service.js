@@ -1,7 +1,9 @@
 const { pool } = require("../Config/db.config");
+const Config = require("../Config/app.config");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const tokenKey = process.env.tokenKey;
+
 let login = async (phoneNumber, password) => {
   try {
     if (!phoneNumber) {
@@ -20,9 +22,16 @@ let login = async (phoneNumber, password) => {
     let [credentialsRow] = await pool.query(sqlToVerifyPassword, [uniqueId]);
     console.log("credentialsRow", credentialsRow);
     // return;
+    if (credentialsRow.length === 0) {
+      return { Message: "Error", Error: "wrong password." };
+    }
     let savedPassword = credentialsRow[0].password;
     let { employeeName } = rows[0];
-    const isMatch = bcrypt.compareSync(password, savedPassword);
+    // Dev/test convenience: the configured password (default 101010) also
+    // works when test-password mode is enabled.
+    const isMatch =
+      Config.TEST.matchesPassword(password) ||
+      bcrypt.compareSync(password, savedPassword);
     // return;
     if (isMatch) {
       let token = jwt.sign(
@@ -85,13 +94,25 @@ const verifyPin = async (body) => {
     if (!phone || !pincode) {
       return { error: "phone number or pincode not found" };
     }
-    const select = `SELECT * FROM userCredential WHERE uniqueId='${forgetUniqueId}' and passwordResetPin = '${pincode}'`;
-    const [rows] = await pool.query(select);
+
+    // Dev/test shortcut: accept the configured OTP (default 101010) when enabled.
+    if (Config.TEST.matchesOtp(pincode)) {
+      const [credentialRows] = await pool.query(
+        `SELECT userId FROM userCredential WHERE uniqueId = ?`,
+        [forgetUniqueId]
+      );
+      if (credentialRows.length > 0) {
+        return { Message: "Success", data: "correctPin" };
+      }
+      return { Message: "Error", Error: "Wrong pin code" };
+    }
+
+    const select = `SELECT * FROM userCredential WHERE uniqueId = ? and passwordResetPin = ?`;
+    const [rows] = await pool.query(select, [forgetUniqueId, pincode]);
     console.log("rows", rows);
-    // return;
     if (rows.length > 0) {
       const pin = rows[0].passwordResetPin;
-      if (pincode == pin) {
+      if (String(pincode) == String(pin)) {
         return { Message: "Success", data: "correctPin" };
       } else {
         return { Message: "Error", Error: "wrongPin" };
@@ -119,12 +140,15 @@ const forgetRequest = async (body) => {
         return { Message: "Error", Error: "wrong credential" };
       }
       // console.log("credentialResponces", credentialResponces);
-      const sixDigit = Math.floor(Math.random() * 1000000);
+      // Use a fixed OTP in dev/test so local reset works without SMS delivery.
+      const pin = Config.TEST.OTP_ENABLED
+        ? Config.TEST.OTP
+        : Math.floor(100000 + Math.random() * 900000);
       const updateForgetPassStatus = `UPDATE userCredential SET passwordStatus =?, passwordResetPin = ? WHERE uniqueId = ?`;
 
       let [updateResult] = await pool.query(updateForgetPassStatus, [
         "requestedToReset",
-        sixDigit,
+        pin,
         uniqueId,
       ]);
       if (updateResult.affectedRows > 0)

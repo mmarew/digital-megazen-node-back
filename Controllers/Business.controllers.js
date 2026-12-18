@@ -1,6 +1,4 @@
 const businessService = require("../Services/business.service");
-const JWT = require("jsonwebtoken");
-const tokenKey = process.env.tokenKey;
 let createBusiness = async (req, res) => {
   let result = await businessService.createBusiness(req.body);
   let { Message } = result;
@@ -8,7 +6,7 @@ let createBusiness = async (req, res) => {
   else res.json(result);
 };
 let getBusiness = async (req, res) => {
-  let { userID } = req.body;
+  const userID = req.userID || req.body?.userID;
   try {
     let result = await businessService.getBusiness(userID);
     res.json(result);
@@ -25,10 +23,8 @@ let deleteBusiness = async (req, res) => {
   }
 };
 let updateBusinessName = async (req, res) => {
-  let { token, businessname, targetBusinessId } = req.body;
+  // authMiddleware has already verified the token (body/header/query/Bearer).
   try {
-    let decoded = JWT.verify(token, tokenKey);
-    let userID = decoded.userID;
     let result = await businessService.updateBusinessName(req.body);
     res.json(result);
   } catch (error) {
