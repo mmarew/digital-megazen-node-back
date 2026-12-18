@@ -1,14 +1,12 @@
 const http = require("http");
 const cors = require("cors");
 const express = require("express");
-require("dotenv").config();
-const Routes = require("./Routes/index.js");
-const { updateTables } = require("./Database.js");
 const path = require("path");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
-const { body, validationResult } = require("express-validator");
 const WebSocket = require("ws");
+const Config = require("./Config/app.config");
+const Routes = require("./Routes/index.js");
 const requestId = require("./middleware/RequestId");
 const globalErrorHandler = require("./middleware/GlobalErrorHandler");
 const {
@@ -16,139 +14,133 @@ const {
   verifyPhoneNumberOfPinSender,
 } = require("./Services/login.service.js");
 
-// Create an Express server
+if (Config.IS_PRODUCTION) {
+  const issues = Config.assertProductionSafety();
+  if (issues.length) {
+    console.error("[startup] Unsafe production configuration:");
+    for (const issue of issues) console.error(`- ${issue}`);
+    process.exit(1);
+  }
+}
+
 const server = express();
-
-// Trust the proxy
-server.set("trust proxy", 1); // Adjust according to your proxy setup
-
-// Configure CORS
-const allowedClients = process.env.ALLOWED_CLIENTS
-  ? process.env.ALLOWED_CLIENTS.split(",")
-  : ["http://localhost:3000", "http://localhost:5173", "http://localhost:8081"];
+server.set("trust proxy", 1);
 
 const corsOptions = {
-  origin: allowedClients,
-  optionsSuccessStatus: 200, // some legacy browsers (IE11, various SmartTVs) choke on 204
+  origin(origin, callback) {
+    // Allow non-browser clients with no Origin header.
+    if (!origin) return callback(null, true);
+    if (Config.ALLOWED_CLIENTS.includes(origin)) return callback(null, true);
+    return callback(new Error("Not allowed by CORS"));
+  },
+  optionsSuccessStatus: 200,
 };
 server.use(cors(corsOptions));
-server.use(express.json());
-server.use(express.urlencoded({ extended: true }));
+server.use(express.json({ limit: "1mb" }));
+server.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
+server.use(helmet());
 server.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
-// Apply security modules
-server.use(helmet());
-
-// Implement rate limiting
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 1000, // limit each IP to 1000 requests per windowMs
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
 });
 server.use(limiter);
 
-// Attach a traceable id to every request
 server.use(requestId);
 
 const Databases = require("./Database.js");
 
-server.post("/", (req, res) => {
-  res.end(
-    "<h1><center>This server is running well in post methods.</center></h1>",
-  );
+server.get("/health", (req, res) => {
+  res.json({ status: "ok" });
 });
-
-server.get("/", async (req, res) => {
-  res.json({ data: "it is working well" });
-});
-updateTables();
-
-// Input validation and sanitization
-server.post(
-  "/path",
-  [
-    // Validate and sanitize fields
-    body("email").isEmail().normalizeEmail(),
-    body("password").isLength({ min: 5 }).trim(),
-  ],
-  (req, res) => {
-    // Handle the request
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
-    // Proceed with the request handling
-    // Add your logic here
-  },
-);
 
 server.use(Routes);
-
-// Centralized error handling — must be registered after all routers
 server.use(globalErrorHandler);
 
-// Create an HTTP server
 const httpServer = http.createServer(server);
 
-// Create a WebSocket server using the HTTP server
-const wss = new WebSocket.Server({ server: httpServer });
+const wss = new WebSocket.Server({
+  server: httpServer,
+  maxPayload: 16 * 1024,
+  verifyClient: ({ origin }, done) => {
+    // In dev with no allowlist configured, permit local tooling.
+    if (!Config.ALLOWED_WS_CLIENTS.length && !Config.IS_PRODUCTION) {
+      return done(true);
+    }
+    if (origin && Config.ALLOWED_WS_CLIENTS.includes(origin)) return done(true);
+    return done(false, 403, "Forbidden");
+  },
+});
 
 let sendersWS = null;
+const wsSend = (ws, payload) => {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(typeof payload === "string" ? payload : JSON.stringify(payload));
+  }
+};
+
 wss.on("connection", function connection(ws) {
   ws.on("message", async function incoming(message) {
-    // Handle received message from the client
     try {
-      console.log("message.toString()", message.toString());
-      let data = JSON.parse(message.toString());
-      let { flag } = data;
-      if (flag == "sendMyPinViaSMS") {
-        let result = await getPasswordResetPin(message.toString());
-        console.log("result", result);
-        // Forward the PIN to the connected SMS-sender client (gateway).
+      const raw = message.toString();
+      if (raw.length > 16 * 1024) {
+        return wsSend(ws, { Message: "Error", Error: "Message too large" });
+      }
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        return wsSend(ws, { Message: "Error", Error: "Invalid message" });
+      }
+      const { flag } = data || {};
+
+      if (flag === "sendMyPinViaSMS") {
+        const result = await getPasswordResetPin();
         if (sendersWS && sendersWS.readyState === WebSocket.OPEN) {
           sendersWS.send(JSON.stringify(result));
-          ws.send("success");
+          wsSend(ws, "success");
         } else {
-          console.log("SMS sender websocket is not connected");
-          ws.send(
-            JSON.stringify({
-              Message: "Error",
-              Error:
-                "SMS sender is not connected. Please connect the sender device and try again.",
-            }),
-          );
+          wsSend(ws, {
+            Message: "Error",
+            Error:
+              "SMS sender is not connected. Please connect the sender device and try again.",
+          });
         }
-      } else if (flag == "getUsersPinToSendSMS") {
-        let { plainSecretkey, plainPhoneNumber } = data;
-        let result = await verifyPhoneNumberOfPinSender({
+        return;
+      }
+
+      if (flag === "getUsersPinToSendSMS") {
+        const { plainSecretkey, plainPhoneNumber } = data;
+        const result = await verifyPhoneNumberOfPinSender({
           plainSecretkey,
           plainPhoneNumber,
         });
-        let { Message } = result;
-        console.log("Message", Message);
-        if (Message == "Success") {
+        if (result?.Message === "Success") {
           sendersWS = ws;
-          ws.send("connection created");
+          wsSend(ws, "connection created");
           return;
         }
-        ws.send("connection can't be created");
+        wsSend(ws, "connection can't be created");
+        return;
       }
+
+      wsSend(ws, { Message: "Error", Error: "Unsupported action" });
     } catch (error) {
-      console.log("error", error);
-      ws.send("error occurred");
+      console.error("[ws] message handling failed", error?.message || error);
+      wsSend(ws, { Message: "Error", Error: "Internal server error" });
     }
   });
 
   ws.on("close", function close() {
-    // Clear the sender reference when that client disconnects.
     if (ws === sendersWS) {
       sendersWS = null;
     }
   });
 });
 
-// Start the HTTP server after ensuring the database/tables exist
-const port = process.env.SERVER_PORT || 2020;
+const port = Config.PORT;
 const startServer = async () => {
   try {
     await Databases.createBasicTables();
@@ -162,3 +154,4 @@ const startServer = async () => {
 };
 
 startServer();
+

@@ -19,8 +19,8 @@ Router.post(
   loginController.verifyLoginController
 );
 
-Router.get("/requestPasswordReset/", loginController.requestPasswordReset);
 Router.post("/verifyPin", validator(verifyPin), loginController.verifyPin);
+
 Router.post(
   "/forgetRequest",
   validator(forgetRequest),

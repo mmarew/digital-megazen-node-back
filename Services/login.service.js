@@ -2,7 +2,8 @@ const { pool } = require("../Config/db.config");
 const Config = require("../Config/app.config");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const tokenKey = process.env.tokenKey;
+const crypto = require("crypto");
+const tokenKey = Config.TOKEN_KEY;
 
 let login = async (phoneNumber, password) => {
   try {
@@ -20,7 +21,6 @@ let login = async (phoneNumber, password) => {
     let uniqueId = rows[0].uniqueId;
     let sqlToVerifyPassword = `SELECT * FROM userCredential WHERE uniqueId = ?`;
     let [credentialsRow] = await pool.query(sqlToVerifyPassword, [uniqueId]);
-    console.log("credentialsRow", credentialsRow);
     // return;
     if (credentialsRow.length === 0) {
       return { Message: "Error", Error: "wrong password." };
@@ -50,14 +50,12 @@ let login = async (phoneNumber, password) => {
 // server.post(path + "verifyLogin/",
 
 const verifyLogin = async (body) => {
-  console.log("body", body);
   // return;
   try {
     const userID = body.userID;
     const selectQuery = `SELECT * FROM usersTable WHERE userId = ?`;
 
     const [rows] = await pool.query(selectQuery, [userID]);
-    console.log("rows", rows);
 
     if (rows.length > 0) {
       let { employeeName } = rows[0];
@@ -71,17 +69,6 @@ const verifyLogin = async (body) => {
     }
   } catch (err) {
     console.error(err);
-    return { error: "Internal Server Error" };
-  }
-};
-const requestPasswordReset = async () => {
-  try {
-    // Delegates to getPasswordResetPin, which finds every userCredential row
-    // with passwordStatus 'requestedToReset', flips it to 'pinSentedToUser'
-    // and returns [{ phoneNumber, pinCode }].
-    return await getPasswordResetPin();
-  } catch (error) {
-    console.error(error);
     return { error: "Internal Server Error" };
   }
 };
@@ -143,7 +130,7 @@ const forgetRequest = async (body) => {
       // Use a fixed OTP in dev/test so local reset works without SMS delivery.
       const pin = Config.TEST.OTP_ENABLED
         ? Config.TEST.OTP
-        : Math.floor(100000 + Math.random() * 900000);
+        : crypto.randomInt(100000, 1000000);
       const updateForgetPassStatus = `UPDATE userCredential SET passwordStatus =?, passwordResetPin = ? WHERE uniqueId = ?`;
 
       let [updateResult] = await pool.query(updateForgetPassStatus, [
@@ -170,7 +157,6 @@ const forgetRequest = async (body) => {
   }
 };
 const updateChangeInpassword = async (body) => {
-  console.log("body", body);
   // return;
   try {
     let phoneNumber = body.phoneNumber;
@@ -189,7 +175,6 @@ const updateChangeInpassword = async (body) => {
       encryptedPassword,
       forgetUniqueId,
     ]);
-    console.log("result userCredential==== ", result);
     if (result.affectedRows > 0) {
       return { Message: "Success", data: "passwordChanged" };
     } else {
@@ -207,7 +192,6 @@ let verifyPhoneNumberOfPinSender = async ({
   try {
     let selectSecretCode = `SELECT secret_key, phone_number FROM password_recovery_Phones `;
     let [rowsOfPhones] = await pool.query(selectSecretCode);
-    console.log("rowsOfPhones", rowsOfPhones);
     if (rowsOfPhones.length == 0)
       return {
         Message: "Error",
@@ -244,17 +228,16 @@ let getPasswordResetPin = async () => {
     if (rows.length <= 0) {
       return [{ pinCode: "notFound", phoneNumber: "notFound" }];
     }
-    let Collections = [];
-    rows.map(async (row) => {
-      let { passwordResetPin, phoneNumber, uniqueId } = row;
-      Collections.push({ phoneNumber: phoneNumber, pinCode: passwordResetPin });
-      let update = `UPDATE userCredential SET passwordStatus = 'pinSentedToUser' WHERE uniqueId = ?`;
-      await pool.query(update, [uniqueId]);
-
-      //phoneNumber,pinCode
-      // return { pinCode: passwordResetPin, phoneNumber: phoneNumber };
-    });
-    return Collections;
+    const collections = [];
+    for (const row of rows) {
+      const { passwordResetPin, phoneNumber, uniqueId } = row;
+      collections.push({ phoneNumber, pinCode: passwordResetPin });
+      await pool.query(
+        `UPDATE userCredential SET passwordStatus = 'pinSentedToUser' WHERE uniqueId = ?`,
+        [uniqueId]
+      );
+    }
+    return collections;
   } catch (error) {
     console.log("error", error);
 
@@ -267,7 +250,6 @@ module.exports = {
   updateChangeInpassword,
   login,
   verifyLogin,
-  requestPasswordReset,
   verifyPin,
   forgetRequest,
   verifyPhoneNumberOfPinSender,

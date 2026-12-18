@@ -1,47 +1,57 @@
 const multer = require("multer");
 const path = require("path");
+const crypto = require("crypto");
 
-// Define the file filter function
+const allowedUploads = [
+  { mime: "application/pdf", ext: ".pdf" },
+  { mime: "image/jpeg", ext: ".jpg" },
+  { mime: "image/jpeg", ext: ".jpeg" },
+  { mime: "image/png", ext: ".png" },
+  { mime: "image/gif", ext: ".gif" },
+  { mime: "application/msword", ext: ".doc" },
+  {
+    mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ext: ".docx",
+  },
+  { mime: "video/mp4", ext: ".mp4" },
+  { mime: "video/x-msvideo", ext: ".avi" },
+  { mime: "audio/mpeg", ext: ".mp3" },
+  { mime: "audio/wav", ext: ".wav" },
+];
+
+const allowedExt = new Set(allowedUploads.map((r) => r.ext));
+const allowedMime = new Set(allowedUploads.map((r) => r.mime));
+
 const fileFilter = (req, file, cb) => {
-  // Allowed MIME types
-  const allowedMimeTypes = [
-    "application/pdf",
-    "image/jpeg",
-    "image/png",
-    "image/gif",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "video/mp4",
-    "video/x-msvideo",
-    "audio/mpeg",
-    "audio/wav",
-  ];
-
-  // Check if the file's MIME type is allowed
-  if (allowedMimeTypes.includes(file.mimetype)) {
-    cb(null, true); // Accept the file
-  } else {
-    cb(
-      new Error(
-        "Invalid file type. Only PDF, images, Word documents, videos, and audio files are allowed."
-      ),
-      false
-    ); // Reject the file
+  const ext = path.extname(file.originalname || "").toLowerCase();
+  const mime = String(file.mimetype || "").toLowerCase();
+  const exact = allowedUploads.some((r) => r.mime === mime && r.ext === ext);
+  if (exact && allowedExt.has(ext) && allowedMime.has(mime)) {
+    return cb(null, true);
   }
+  cb(
+    new Error(
+      "Invalid file type. Only PDF, images, Word documents, videos, and audio files are allowed."
+    )
+  );
 };
 
-// Configure Multer
 const storage = multer.diskStorage({
-  destination: "uploads/",
+  destination: path.join(__dirname, "..", "uploads"),
   filename: (req, file, cb) => {
-    const extension = path.parse(file.originalname).ext;
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    cb(null, uniqueSuffix + extension);
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    cb(null, `${Date.now()}-${crypto.randomUUID()}${ext}`);
   },
 });
+
 const upload = multer({
-  storage: storage,
-  fileFilter: fileFilter,
+  storage,
+  fileFilter,
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 1,
+  },
 });
 
 module.exports = upload;
+

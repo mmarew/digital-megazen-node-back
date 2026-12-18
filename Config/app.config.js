@@ -18,8 +18,29 @@ const testPasswordEnabled = envFlag(process.env.USE_TEST_PASSWORD, {
 });
 const testPassword = process.env.TEST_PASSWORD || "101010";
 
+const parseCsv = (value) =>
+  String(value || "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+const defaultAllowedClients = [
+  "http://localhost:3000",
+  "http://localhost:5173",
+  "http://localhost:8081",
+];
+
+const allowedClients = parseCsv(process.env.ALLOWED_CLIENTS);
+const allowedWsClients = parseCsv(process.env.ALLOWED_WS_CLIENTS);
+
 const Config = {
   NODE_ENV: process.env.NODE_ENV || "development",
+  IS_PRODUCTION: process.env.NODE_ENV === "production",
+  PORT: Number(process.env.SERVER_PORT) || 2020,
+  TOKEN_KEY: process.env.tokenKey,
+  ALLOWED_CLIENTS: allowedClients.length ? allowedClients : defaultAllowedClients,
+  // WS SMS gateway is local/dev-only by default.
+  ALLOWED_WS_CLIENTS: allowedWsClients,
   TEST: {
     OTP_ENABLED: testOtpEnabled,
     OTP: testOtp,
@@ -32,4 +53,27 @@ const Config = {
   },
 };
 
+const assertProductionSafety = () => {
+  const errors = [];
+  if (!Config.TOKEN_KEY || Config.TOKEN_KEY === "your_secret_token_key_here") {
+    errors.push("tokenKey must be set to a strong secret.");
+  }
+  if (Config.TEST.OTP_ENABLED) {
+    errors.push("USE_TEST_OTP must be false in production.");
+  }
+  if (Config.TEST.PASSWORD_ENABLED) {
+    errors.push("USE_TEST_PASSWORD must be false in production.");
+  }
+  const hasLocalOrigin = Config.ALLOWED_CLIENTS.some((origin) =>
+    /localhost|127\.0\.0\.1/i.test(origin)
+  );
+  if (hasLocalOrigin && !process.env.ALLOW_LOCALHOST_IN_PRODUCTION) {
+    errors.push("ALLOWED_CLIENTS contains localhost in production.");
+  }
+  return errors;
+};
+
+Config.assertProductionSafety = assertProductionSafety;
+
 module.exports = Config;
+

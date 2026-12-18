@@ -19,10 +19,6 @@ let verifyLoginController = async (req, res) => {
   let result = await loginService.verifyLogin(req.body);
   res.json(result);
 };
-let requestPasswordReset = async (req, res) => {
-  let result = await loginService.requestPasswordReset(req.body);
-  res.json(result);
-};
 let verifyPin = async (req, res) => {
   let result = await loginService.verifyPin(req.body);
   let { Message } = result;
@@ -53,7 +49,6 @@ module.exports = {
   forgetRequest,
   login,
   verifyLoginController,
-  requestPasswordReset,
   verifyPin,
 };
 // 0641135474837001;

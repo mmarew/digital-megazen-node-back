@@ -1,18 +1,23 @@
 const fs = require("fs");
 const path = require("path");
-// Delete the file
+
+const uploadsDir = path.resolve(__dirname, "../uploads");
+
+// Delete a file inside uploads/ only. Caller-controlled names must not escape.
 let deleteFiles = (filename) => {
-  const filePath = path.resolve(__dirname, "../uploads", filename);
-  console.log("__dirname");
+  if (!filename || typeof filename !== "string") return;
+  const safeName = path.basename(filename);
+  const filePath = path.resolve(uploadsDir, safeName);
+  if (!filePath.startsWith(uploadsDir + path.sep)) {
+    console.error("[deleteFiles] blocked path escape attempt");
+    return;
+  }
 
   fs.unlink(filePath, (err) => {
-    if (err) {
-      // Handle the error if the file deletion fails
-      console.error(err);
-    } else {
-      // File deletion succeeded
-      console.log({ message: "File deleted successfully" });
+    if (err && err.code !== "ENOENT") {
+      console.error("[deleteFiles] failed", { code: err.code });
     }
   });
 };
 module.exports = { deleteFiles };
+

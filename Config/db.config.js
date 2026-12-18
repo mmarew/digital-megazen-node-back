@@ -41,16 +41,15 @@ const ensureDatabase = async () => {
 const executeQuery = async (query, values) => {
   let connection;
   try {
-    connection = await pool.getConnection(); // Get a connection from the pool
+    connection = await pool.getConnection();
     const [rows] = await connection.execute(query, values);
     return rows;
-  } catch (error) {
-    return null;
   } finally {
     if (connection) {
-      connection.release(); // Always release the connection back to the pool
+      connection.release();
     }
   }
 };
+
 
 module.exports = { pool, executeQuery, ensureDatabase };
