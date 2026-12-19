@@ -64,7 +64,9 @@ const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: Number(process.env.RATE_LIMIT_MAX) || 5000,
   skip: (req) =>
-    Config.TEST.OTP_ENABLED || Config.TEST.PASSWORD_ENABLED || hasValidToken(req),
+    Config.TEST.OTP_ENABLED ||
+    Config.TEST.PASSWORD_ENABLED ||
+    hasValidToken(req),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many requests. Try again later." },
@@ -76,8 +78,16 @@ server.use(requestLogger);
 
 const Databases = require("./Database.js");
 
+let dbInitError = null;
+let dbReady = false;
+
 server.get("/health", (req, res) => {
-  res.json({ status: "ok" });
+  if (dbReady) return res.json({ status: "ok", db: "connected" });
+  return res.status(503).json({
+    status: "degraded",
+    db: "disconnected",
+    error: dbInitError ? dbInitError.message : "Database not initialized",
+  });
 });
 
 server.use(Routes);
@@ -86,32 +96,50 @@ server.use(globalErrorHandler);
 const httpServer = http.createServer(server);
 
 const port = Config.PORT;
-const startServer = async () => {
+
+const initDatabase = async () => {
   try {
     // Every worker calls this. The DB lock makes one worker build the schema
     // while the others wait, so parallel startups do not clash.
     const schemaInit = await withDbLock(
       "megazen_schema_init",
       () => Databases.createBasicTables(),
-      60
+      60,
     );
     if (!schemaInit.locked) {
       throw new Error("Could not acquire schema init lock.");
     }
     const { expireSubscriptions } = require("./Services/subscription.service");
-    const runExpiry = () => expireSubscriptions().catch((error) => {
-      console.error("Subscription expiry job failed:", error.message);
-    });
+    const runExpiry = () =>
+      expireSubscriptions().catch((error) => {
+        console.error("Subscription expiry job failed:", error.message);
+      });
     await runExpiry();
     const expiryTimer = setInterval(runExpiry, 60 * 60 * 1000);
     if (expiryTimer.unref) expiryTimer.unref();
-    httpServer.listen(port, () => {
-      console.log(`Server is listening on port ${port}`);
-    });
+    dbReady = true;
+    dbInitError = null;
+    console.log("Database initialized successfully.");
   } catch (error) {
-    console.error("Failed to initialize database:", error);
-    process.exit(1);
+    dbReady = false;
+    dbInitError = error;
+    console.error("Failed to initialize database:", error.message);
+    console.error(error);
+    // Do not crash the app; keep serving /health and retry in background.
+    setTimeout(() => {
+      console.log("Retrying database initialization...");
+      initDatabase().catch((retryError) => {
+        console.error("Database retry failed:", retryError.message);
+      });
+    }, 30000).unref?.();
   }
+};
+
+const startServer = async () => {
+  httpServer.listen(port, () => {
+    console.log(`Server is listening on port ${port}`);
+  });
+  await initDatabase();
 };
 
 startServer();
