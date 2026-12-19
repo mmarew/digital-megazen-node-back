@@ -45,7 +45,8 @@ Router.post(
       );
       if (existing.length > 0) {
         await conn.rollback();
-        return res.status(400).json({ Message: "Error", Error: "This phone number is registered before." });
+        // Generic response to avoid account/phone enumeration.
+        return res.status(400).json({ Message: "Error", Error: "Profile update could not be completed." });
       }
 
       await conn.query(

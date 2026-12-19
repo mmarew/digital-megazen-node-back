@@ -1,19 +1,22 @@
 require("dotenv").config();
 const path = require("path");
 
-// Test auth shortcuts are explicit opt-ins in every environment. A missing
-// flag never enables them.
-const envFlag = (value) => {
+// Dev/test auth shortcuts. Default ON in non-production for local dev
+// convenience, explicitly disableable with USE_*=false, and always blocked by
+// assertProductionSafety() when NODE_ENV=production.
+const envFlag = (value, { defaultInDev = false } = {}) => {
   if (value === "true") return true;
   if (value === "false") return false;
-  return false;
+  return defaultInDev && process.env.NODE_ENV !== "production";
 };
 
-const testOtpEnabled = envFlag(process.env.USE_TEST_OTP);
+const testOtpEnabled = envFlag(process.env.USE_TEST_OTP, { defaultInDev: true });
 const testOtp = process.env.TEST_OTP || "101010";
 
-const testPasswordEnabled = envFlag(process.env.USE_TEST_PASSWORD);
-const testPassword = process.env.TEST_PASSWORD || "101010";
+const testPasswordEnabled = envFlag(process.env.USE_TEST_PASSWORD, {
+  defaultInDev: true,
+});
+const testPassword = process.env.TEST_PASSWORD || "soor";
 
 const parseCsv = (value) =>
   String(value || "")

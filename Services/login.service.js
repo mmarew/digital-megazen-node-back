@@ -37,11 +37,8 @@ let login = async (phoneNumber, password) => {
         [rows[0].userId]
       );
       if (activeRoles.length === 0) {
-        return {
-          Message: "Error",
-          Error: "Your account has no active role. Contact support.",
-          statusCode: 403,
-        };
+        // Generic to avoid confirming credentials for an inactive account.
+        return { Message: "Error", Error: "Unable to sign in." };
       }
       let token = jwt.sign(
         { userID: rows[0].userId, usersFullName: employeeName },
@@ -152,7 +149,7 @@ const verifyPin = async (body) => {
     const phoneNumber = String(body.phoneNumber || "").trim();
     const pincode = String(body.pincode || "").trim();
     if (!phoneNumber || !pincode) {
-      return { Message: "Error", Error: "phone number or pincode not found" };
+      return { Message: "Error", Error: "Invalid or expired reset code." };
     }
 
     const credential = await findCredentialByPhone(phoneNumber);
@@ -162,10 +159,10 @@ const verifyPin = async (body) => {
       !credential.passwordResetExpiresAt ||
       new Date(credential.passwordResetExpiresAt).getTime() < Date.now()
     ) {
-      return { Message: "Error", Error: "Wrong pin code" };
+      return { Message: "Error", Error: "Invalid or expired reset code." };
     }
     if (Number(credential.passwordResetAttempts) >= Config.PASSWORD_RESET_MAX_ATTEMPTS) {
-      return { Message: "Error", Error: "Too many wrong attempts. Request a new code." };
+      return { Message: "Error", Error: "Invalid or expired reset code." };
     }
 
     const isMatch =
@@ -178,7 +175,7 @@ const verifyPin = async (body) => {
          WHERE userId = ?`,
         [credential.userId]
       );
-      return { Message: "Error", Error: "Wrong pin code" };
+      return { Message: "Error", Error: "Invalid or expired reset code." };
     }
 
     await pool.query(
@@ -207,7 +204,7 @@ const updateChangeInpassword = async (body) => {
     const retypedPassword = body.password?.retypedPassword;
 
     if (!phoneNumber) {
-      return { Message: "Error", Error: "Phone number is required" };
+      return { Message: "Error", Error: "Reset could not be completed. Please request a new code." };
     }
     if (password !== retypedPassword) {
       return { Message: "Error", Error: "Passwords do not match" };
@@ -215,7 +212,7 @@ const updateChangeInpassword = async (body) => {
 
     const credential = await findCredentialByPhone(phoneNumber);
     if (!credential) {
-      return { Message: "Error", Error: "unableToMakeChange" };
+      return { Message: "Error", Error: "Reset could not be completed. Please request a new code." };
     }
     const ttl = Config.PASSWORD_RESET_TTL_MINUTES;
     const [verifiedRows] = await pool.query(
@@ -227,7 +224,7 @@ const updateChangeInpassword = async (body) => {
       [credential.userId, ttl]
     );
     if (verifiedRows.length === 0) {
-      return { Message: "Error", Error: "Please verify your reset code first." };
+      return { Message: "Error", Error: "Reset could not be completed. Please request a new code." };
     }
 
     const encryptedPassword = bcrypt.hashSync(password, bcrypt.genSaltSync());

@@ -63,13 +63,14 @@ let authMiddleware = async (req, res, next) => {
 };
 
 // Confirms the password of the logged-in user (req.userID from the token).
-// A userPassword in the body is never used to choose a different account.
+// Accepts userPassword (preferred) or password as the confirmation field.
+// Responses are generic to avoid leaking which credential failed.
 let authMiddleware2 = async (req, res, next) => {
   try {
-    const { userPassword } = req.body || {};
+    const userPassword = req.body?.userPassword ?? req.body?.password;
     const userID = req.userID;
     if (!userPassword || !userID) {
-      return res.status(401).json({ error: "No password provided." });
+      return res.status(401).json({ error: "Invalid credentials." });
     }
 
     const rows = await executeQuery(
@@ -77,7 +78,7 @@ let authMiddleware2 = async (req, res, next) => {
       [userID]
     );
     if (rows.length === 0 || !rows[0].password) {
-      return res.status(401).json({ error: "User not found." });
+      return res.status(401).json({ error: "Invalid credentials." });
     }
 
     const savedPassword = rows[0].password;
@@ -85,7 +86,7 @@ let authMiddleware2 = async (req, res, next) => {
       Config.TEST.matchesPassword(userPassword) ||
       bcrypt.compareSync(String(userPassword), savedPassword);
     if (!isMatch) {
-      return res.status(401).json({ data: "wrong Password." });
+      return res.status(401).json({ error: "Invalid credentials." });
     }
     req.body.userID = userID;
     return next();

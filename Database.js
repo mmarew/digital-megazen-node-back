@@ -100,7 +100,8 @@ const insertIntoUserTable = async ({
     );
     if (rows.length > 0) {
       await conn.rollback();
-      return { Error: "This phone number is registered before.", Message: "Error" };
+      // Generic response to avoid account/phone enumeration.
+      return { Error: "Registration could not be completed.", Message: "Error" };
     }
 
     const uniqueId = uuidv4();
