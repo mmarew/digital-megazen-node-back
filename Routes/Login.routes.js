@@ -15,9 +15,14 @@ const {
 
 const skipInTestMode = () => Config.TEST.OTP_ENABLED || Config.TEST.PASSWORD_ENABLED;
 
+// Key by IP + phone number, so one shared office IP does not block other users.
+const ipAndPhoneKey = (req) =>
+  `${req.ip}:${String((req.body && req.body.phoneNumber) || "").trim()}`;
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 50,
+  keyGenerator: ipAndPhoneKey,
   skip: skipInTestMode,
   standardHeaders: true,
   legacyHeaders: false,
@@ -27,6 +32,7 @@ const loginLimiter = rateLimit({
 const resetLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
+  keyGenerator: ipAndPhoneKey,
   skip: skipInTestMode,
   standardHeaders: true,
   legacyHeaders: false,

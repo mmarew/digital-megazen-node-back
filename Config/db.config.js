@@ -9,11 +9,15 @@ const dbConfig = {
   database: process.env.database,
 };
 
+const connectionLimit = Math.max(2, Number(process.env.DB_CONNECTION_LIMIT) || 20);
+
 let pool = mysql2.createPool({
   ...dbConfig,
   connectTimeout: 30000, // 30 seconds
-  waitForConnections: true, // Whether the pool should queue the connection requests when no connections are available
-  connectionLimit: 11, // Adjust the connection limit based on your application needs
+  waitForConnections: true, // Queue requests when all connections are busy
+  connectionLimit,
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 0,
 });
 
 const ensureDatabase = async () => {
@@ -52,4 +56,29 @@ const executeQuery = async (query, values) => {
 };
 
 
-module.exports = { pool, executeQuery, ensureDatabase };
+// Runs fn() while holding a MySQL advisory lock. Only one process or server
+// can hold the same lock at a time. Use this for jobs that must not run twice.
+const withDbLock = async (lockName, fn, timeoutSeconds = 0) => {
+  const lockConnection = await pool.getConnection();
+  try {
+    const [[row]] = await lockConnection.query(
+      "SELECT GET_LOCK(?, ?) AS acquired",
+      [String(lockName), Number(timeoutSeconds) || 0]
+    );
+    if (Number(row.acquired) !== 1) return { locked: false };
+    try {
+      const value = await fn();
+      return { locked: true, value };
+    } finally {
+      try {
+        await lockConnection.query("SELECT RELEASE_LOCK(?)", [String(lockName)]);
+      } catch (error) {
+        console.error("[db lock] release failed:", error.message);
+      }
+    }
+  } finally {
+    lockConnection.release();
+  }
+};
+
+module.exports = { pool, executeQuery, ensureDatabase, withDbLock, connectionLimit };

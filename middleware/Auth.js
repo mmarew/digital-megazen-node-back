@@ -1,5 +1,6 @@
 require("dotenv").config();
 const jwt = require("jsonwebtoken");
+const rateLimit = require("express-rate-limit");
 const { executeQuery } = require("../Config/db.config");
 const Config = require("../Config/app.config");
 const bcrypt = require("bcryptjs");
@@ -8,6 +9,18 @@ const bcrypt = require("bcryptjs");
 // plus raw tokens in any of the supported locations.
 const cleanToken = (value) =>
   typeof value === "string" ? value.replace(/^Bearer\s+/i, "").trim() : value;
+
+// Limit each logged-in user on their own counter. Users behind one shared IP
+// do not use each other's quota. Test mode turns this off for E2E speed.
+const userLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.USER_RATE_LIMIT_MAX) || 300,
+  keyGenerator: (req) => `user:${req.userID}`,
+  skip: () => Config.TEST.OTP_ENABLED || Config.TEST.PASSWORD_ENABLED,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests. Try again later." },
+});
 
 let authMiddleware = async (req, res, next) => {
   // GET requests have no body; authMiddleware still needs to attach userID.
@@ -43,7 +56,7 @@ let authMiddleware = async (req, res, next) => {
     } catch (lookupError) {
       req.userUniqueId = null;
     }
-    return next();
+    return userLimiter(req, res, () => next());
   } catch (error) {
     return res.status(401).json({ error: "Unauthorized" });
   }

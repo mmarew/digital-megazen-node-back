@@ -19,6 +19,7 @@ const requestLogger = (req, res, next) => {
   res.on("finish", () => {
     const duration = Date.now() - started;
     const entry = {
+      pid: process.pid,
       requestId: req.requestId,
       method: req.method,
       path: req.originalUrl,

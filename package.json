@@ -6,8 +6,13 @@
   "scripts": {
     "start": "nodemon index.js",
     "start:prod": "node index.js",
+    "start:cluster": "pm2 start ecosystem.config.js --env production",
+    "reload:cluster": "pm2 reload ecosystem.config.js --env production",
+    "stop:cluster": "pm2 stop megazen-api",
+    "logs:cluster": "pm2 logs megazen-api",
     "dev": "nodemon index.js",
     "test": "node E2ETests/runner.js",
+    "loadtest": "node Scripts/loadTest.js",
     "db:reset": "node Scripts/resetDb.js",
     "roles:grant": "node Scripts/grantRole.js",
     "backup": "node Scripts/backupDb.js"
@@ -35,6 +40,7 @@
     "mysql": "^2.18.1",
     "mysql2": "^3.3.3",
     "path": "^0.12.7",
+    "pm2": "^7.1.4",
     "sqlstring": "^2.3.3",
     "uuid": "^9.0.1",
     "ws": "^8.17.0"

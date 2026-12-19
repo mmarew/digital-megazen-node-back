@@ -1,6 +1,12 @@
 const multer = require("multer");
 const path = require("path");
+const fs = require("fs");
 const crypto = require("crypto");
+const Config = require("../Config/app.config");
+
+// Use UPLOAD_DIR (shared disk) so all Node processes save files in one place.
+const uploadsDir = Config.UPLOAD_DIR;
+fs.mkdirSync(uploadsDir, { recursive: true });
 
 const allowedUploads = [
   { mime: "application/pdf", ext: ".pdf" },
@@ -37,7 +43,7 @@ const fileFilter = (req, file, cb) => {
 };
 
 const storage = multer.diskStorage({
-  destination: path.join(__dirname, "..", "uploads"),
+  destination: uploadsDir,
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname || "").toLowerCase();
     cb(null, `${Date.now()}-${crypto.randomUUID()}${ext}`);
@@ -54,4 +60,5 @@ const upload = multer({
 });
 
 module.exports = upload;
+module.exports.uploadsDir = uploadsDir;
 

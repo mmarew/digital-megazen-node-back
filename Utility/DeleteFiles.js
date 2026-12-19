@@ -1,7 +1,8 @@
 const fs = require("fs");
 const path = require("path");
+const Config = require("../Config/app.config");
 
-const uploadsDir = path.resolve(__dirname, "../uploads");
+const uploadsDir = Config.UPLOAD_DIR;
 
 // Delete a file inside uploads/ only. Caller-controlled names must not escape.
 let deleteFiles = (filename) => {

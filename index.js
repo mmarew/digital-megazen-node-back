@@ -3,8 +3,10 @@ const cors = require("cors");
 const express = require("express");
 const path = require("path");
 const helmet = require("helmet");
+const jwt = require("jsonwebtoken");
 const rateLimit = require("express-rate-limit");
 const Config = require("./Config/app.config");
+const { withDbLock } = require("./Config/db.config");
 const Routes = require("./Routes/index.js");
 const requestId = require("./middleware/RequestId");
 const requestLogger = require("./middleware/RequestLogger");
@@ -35,11 +37,37 @@ server.use(express.json({ limit: "1mb" }));
 server.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
 server.use(helmet());
-server.use("/uploads", express.static(path.join(__dirname, "uploads")));
+server.use("/uploads", express.static(Config.UPLOAD_DIR));
 
+// True only for a correctly signed JWT. Unsigned or fake tokens do not skip
+// the IP limit.
+const hasValidToken = (req) => {
+  let raw =
+    req.headers.authorization ||
+    req.headers["x-access-token"] ||
+    (req.body && req.body.token) ||
+    (req.query && req.query.token);
+  if (typeof raw === "string") raw = raw.replace(/^Bearer\s+/i, "").trim();
+  if (!raw) return false;
+  try {
+    jwt.verify(raw, Config.TOKEN_KEY);
+    return true;
+  } catch (error) {
+    return false;
+  }
+};
+
+// Safety limit for requests without a valid token. Logged-in requests use the
+// per-user limit in middleware/Auth.js, so users behind one shared IP do not
+// block each other. Test mode turns this off for E2E speed.
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 1000,
+  max: Number(process.env.RATE_LIMIT_MAX) || 5000,
+  skip: (req) =>
+    Config.TEST.OTP_ENABLED || Config.TEST.PASSWORD_ENABLED || hasValidToken(req),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests. Try again later." },
 });
 server.use(limiter);
 
@@ -60,7 +88,16 @@ const httpServer = http.createServer(server);
 const port = Config.PORT;
 const startServer = async () => {
   try {
-    await Databases.createBasicTables();
+    // Every worker calls this. The DB lock makes one worker build the schema
+    // while the others wait, so parallel startups do not clash.
+    const schemaInit = await withDbLock(
+      "megazen_schema_init",
+      () => Databases.createBasicTables(),
+      60
+    );
+    if (!schemaInit.locked) {
+      throw new Error("Could not acquire schema init lock.");
+    }
     const { expireSubscriptions } = require("./Services/subscription.service");
     const runExpiry = () => expireSubscriptions().catch((error) => {
       console.error("Subscription expiry job failed:", error.message);

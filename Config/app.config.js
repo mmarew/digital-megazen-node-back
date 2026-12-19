@@ -1,4 +1,5 @@
 require("dotenv").config();
+const path = require("path");
 
 // Test auth shortcuts are explicit opt-ins in every environment. A missing
 // flag never enables them.
@@ -35,6 +36,9 @@ const Config = {
   PORT: Number(process.env.SERVER_PORT) || 2020,
   TOKEN_KEY: process.env.tokenKey,
   ALLOWED_CLIENTS: allowedClients.length ? allowedClients : defaultAllowedClients,
+  // Shared disk path for uploaded files. Set UPLOAD_DIR on all servers so
+  // every Node process reads and writes the same files.
+  UPLOAD_DIR: path.resolve(__dirname, "..", process.env.UPLOAD_DIR || "uploads"),
   // WS SMS gateway is local/dev-only by default.
   ALLOWED_WS_CLIENTS: allowedWsClients,
   PASSWORD_RESET_TTL_MINUTES: Number(process.env.PASSWORD_RESET_TTL_MINUTES) || 10,

@@ -1,5 +1,6 @@
 const express = require("express");
 const rateLimit = require("express-rate-limit");
+const Config = require("../Config/app.config");
 const Upload = require("../Utility/FiledataManager");
 const { authMiddleware } = require("../middleware/Auth");
 const { requireCustomer, requireAdmin, requireSuperAdmin } = require("../middleware/RoleAuth");
@@ -31,6 +32,8 @@ const Router = express.Router();
 const moneyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 60,
+  keyGenerator: (req) => (req.userID ? `user:${req.userID}` : req.ip),
+  skip: () => Config.TEST.OTP_ENABLED || Config.TEST.PASSWORD_ENABLED,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many requests. Try again later." },

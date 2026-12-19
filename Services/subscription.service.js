@@ -1,5 +1,5 @@
 const { v4: uuidv4 } = require("uuid");
-const { pool } = require("../Config/db.config");
+const { pool, withDbLock } = require("../Config/db.config");
 const { AppError } = require("../Utility/AppError");
 const { planPublic, pricingPublic, subscriptionPublic } = require("../Utils/publicIds");
 const { appendLedger, getBalanceForUpdate, getCurrentBalance } = require("./customerBalance.service");
@@ -476,38 +476,44 @@ const cancelSubscription = async (actor, subscriptionUniqueId, reason) => {
   }
 };
 
+// Runs in every Node process on a timer. A DB lock makes sure only one
+// process at a time does the work, even across several servers.
 const expireSubscriptions = async () => {
-  const { getSystemActor } = require("../middleware/RoleAuth");
-  await getSystemActor(); // expiry job needs an active system role
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-    const [due] = await conn.query(
-      `SELECT subscriptionId, customerId FROM customerSubscription
-       WHERE status='active' AND endDate < NOW() FOR UPDATE`
-    );
-    if (due.length === 0) {
+  const locked = await withDbLock("megazen_expiry_job", async () => {
+    const { getSystemActor } = require("../middleware/RoleAuth");
+    await getSystemActor(); // expiry job needs an active system role
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [due] = await conn.query(
+        `SELECT subscriptionId, customerId FROM customerSubscription
+         WHERE status='active' AND endDate < NOW() FOR UPDATE`
+      );
+      if (due.length === 0) {
+        await conn.commit();
+        return { data: { expired: 0 } };
+      }
+      const ids = due.map((r) => r.subscriptionId);
+      await conn.query(
+        `UPDATE customerSubscription SET status='expired', updatedAt=NOW()
+         WHERE subscriptionId IN (?)`,
+        [ids]
+      );
+      const customers = [...new Set(due.map((r) => r.customerId))];
+      for (const customerId of customers) {
+        await syncBusinessPlan(conn, customerId);
+      }
       await conn.commit();
-      return { data: { expired: 0 } };
+      return { data: { expired: ids.length } };
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
     }
-    const ids = due.map((r) => r.subscriptionId);
-    await conn.query(
-      `UPDATE customerSubscription SET status='expired', updatedAt=NOW()
-       WHERE subscriptionId IN (?)`,
-      [ids]
-    );
-    const customers = [...new Set(due.map((r) => r.customerId))];
-    for (const customerId of customers) {
-      await syncBusinessPlan(conn, customerId);
-    }
-    await conn.commit();
-    return { data: { expired: ids.length } };
-  } catch (error) {
-    await conn.rollback();
-    throw error;
-  } finally {
-    conn.release();
-  }
+  });
+  if (!locked.locked) return { data: { expired: 0, skipped: true } };
+  return locked.value;
 };
 
 module.exports = {

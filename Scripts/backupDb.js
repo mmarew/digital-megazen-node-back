@@ -5,7 +5,7 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 const { pool } = require("../Config/db.config");
 
-const backupDir = path.join(__dirname, "..", "backups");
+const backupDir = path.resolve(__dirname, "..", process.env.BACKUP_DIR || "backups");
 
 (async () => {
   try {
