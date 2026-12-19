@@ -18,7 +18,7 @@ const schemaStatements = () => {
         .split("\n")
         .filter((line) => !line.trim().startsWith("--"))
         .join("\n")
-        .trim()
+        .trim(),
     )
     .filter(Boolean);
 };
@@ -96,19 +96,25 @@ const insertIntoUserTable = async ({
     await conn.beginTransaction();
     const [rows] = await conn.query(
       `SELECT userId FROM usersTable WHERE phoneNumber = ? LIMIT 1`,
-      [registerPhone]
+      [registerPhone],
     );
     if (rows.length > 0) {
       await conn.rollback();
       // Generic response to avoid account/phone enumeration.
-      return { Error: "Registration could not be completed.", Message: "Error" };
+      return {
+        Error: "Registration could not be completed.",
+        Message: "Error",
+      };
     }
 
     const uniqueId = uuidv4();
-    const encryptedPassword = bcrypt.hashSync(registerPassword, bcrypt.genSaltSync());
+    const encryptedPassword = bcrypt.hashSync(
+      registerPassword,
+      bcrypt.genSaltSync(),
+    );
     const [result] = await conn.query(
       `INSERT INTO usersTable (uniqueId, employeeName, phoneNumber) VALUES (?, ?, ?)`,
-      [uniqueId, fullName, registerPhone]
+      [uniqueId, fullName, registerPhone],
     );
     if (result.affectedRows <= 0) {
       await conn.rollback();
@@ -117,13 +123,13 @@ const insertIntoUserTable = async ({
     const insertedId = result.insertId;
     await conn.query(
       `INSERT INTO userCredential (userId, uniqueId, password) VALUES (?, ?, ?)`,
-      [insertedId, uniqueId, encryptedPassword]
+      [insertedId, uniqueId, encryptedPassword],
     );
 
     // New signups get one active customer role and one history row.
     const [roleRows] = await conn.query(
       `SELECT roleId, roleUniqueId FROM roles WHERE roleId = ? LIMIT 1`,
-      [ROLES.CUSTOMER.roleId]
+      [ROLES.CUSTOMER.roleId],
     );
     if (roleRows.length === 0) {
       throw new Error("Customer role is missing. Run the schema seed.");
@@ -133,20 +139,31 @@ const insertIntoUserTable = async ({
       `INSERT INTO userRoles
         (userRoleUniqueId, userId, roleId, status, statusReason, createdBy, updatedBy, createdAt, updatedAt)
        VALUES (?, ?, ?, 'active', NULL, NULL, NULL, NOW(), NOW())`,
-      [userRoleUniqueId, insertedId, roleRows[0].roleId]
+      [userRoleUniqueId, insertedId, roleRows[0].roleId],
     );
     await conn.query(
       `INSERT INTO userRoleStatusHistory
         (historyUniqueId, userRoleId, userRoleUniqueId, userId, userUniqueId, roleId, roleUniqueId,
          oldStatus, newStatus, reason, changedBy, changedByUniqueId, changedAt)
        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'active', 'signup', NULL, NULL, NOW())`,
-      [uuidv4(), roleInsert.insertId, userRoleUniqueId, insertedId, uniqueId,
-       roleRows[0].roleId, roleRows[0].roleUniqueId]
+      [
+        uuidv4(),
+        roleInsert.insertId,
+        userRoleUniqueId,
+        insertedId,
+        uniqueId,
+        roleRows[0].roleId,
+        roleRows[0].roleUniqueId,
+      ],
     );
 
     await conn.commit();
     const token = JWT.sign({ userID: insertedId }, process.env.tokenKey);
-    return { Message: "Success", data: "Data is inserted successfully.", token };
+    return {
+      Message: "Success",
+      data: "Data is inserted successfully.",
+      token,
+    };
   } catch (error) {
     await conn.rollback();
     console.error("insertIntoUserTable error:", error);
@@ -164,7 +181,7 @@ const deleteBusiness = async (body) => {
     const { businessId } = body;
     const businessRows = await executeQuery(
       `SELECT * FROM Business WHERE BusinessID = ?`,
-      [businessId]
+      [businessId],
     );
     if (businessRows.length === 0) {
       return { data: "business not found" };
