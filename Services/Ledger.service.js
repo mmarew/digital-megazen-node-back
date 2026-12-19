@@ -188,6 +188,16 @@ const syncPurchaseBalance = async (db, purchaseId) => {
   }
 };
 
+// A product belongs to exactly one business. Sales, purchases and balance
+// adjustments must only reference products of the same business.
+const productBelongsToBusiness = async (db, productId, businessId) => {
+  const [rows] = await db.query(
+    `SELECT ProductId FROM products WHERE ProductId = ? AND businessId = ? LIMIT 1`,
+    [productId, businessId]
+  );
+  return rows.length > 0;
+};
+
 const findSourceType = async (db, id) => {
   const [sales] = await db.query(
     `SELECT saleId FROM salesTransaction WHERE saleId = ? LIMIT 1`,
@@ -466,6 +476,7 @@ module.exports = {
   syncSaleBalance,
   syncPurchaseBalance,
   findSourceType,
+  productBelongsToBusiness,
   rebuildBalances,
   attachInventory,
   getBusinessLedgerRows,

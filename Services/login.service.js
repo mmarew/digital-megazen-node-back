@@ -3,6 +3,7 @@ const Config = require("../Config/app.config");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
+const smsService = require("./sms.service");
 const tokenKey = Config.TOKEN_KEY;
 
 let login = async (phoneNumber, password) => {
@@ -13,50 +14,43 @@ let login = async (phoneNumber, password) => {
     if (!password) {
       return { Message: "Error", Error: "no password provided" };
     }
-    let select = `SELECT * FROM usersTable  WHERE phoneNumber = ?`;
+    let select = `SELECT * FROM usersTable WHERE phoneNumber = ?`;
     let [rows] = await pool.query(select, [phoneNumber]);
     if (rows.length == 0) {
-      return { Message: "Error", Error: "Not Registered Phone Number" };
+      return { Message: "Error", Error: "Wrong phone number or password." };
     }
     let uniqueId = rows[0].uniqueId;
     let sqlToVerifyPassword = `SELECT * FROM userCredential WHERE uniqueId = ?`;
     let [credentialsRow] = await pool.query(sqlToVerifyPassword, [uniqueId]);
-    // return;
     if (credentialsRow.length === 0) {
-      return { Message: "Error", Error: "wrong password." };
+      return { Message: "Error", Error: "Wrong phone number or password." };
     }
     let savedPassword = credentialsRow[0].password;
     let { employeeName } = rows[0];
-    // Dev/test convenience: the configured password (default 101010) also
-    // works when test-password mode is enabled.
     const isMatch =
       Config.TEST.matchesPassword(password) ||
-      bcrypt.compareSync(password, savedPassword);
-    // return;
+      bcrypt.compareSync(String(password), savedPassword);
     if (isMatch) {
       let token = jwt.sign(
         { userID: rows[0].userId, usersFullName: employeeName },
         tokenKey
       );
       return { Message: "Success", data: "login successfully.", token };
-    } else {
-      return { Message: "Error", Error: "wrong password." };
     }
+    return { Message: "Error", Error: "Wrong phone number or password." };
   } catch (error) {
-    console.log("error", error);
+    console.error("login error:", error);
     return { Message: "Error", Error: "error in login service" };
   }
 };
-// server.post(path + "verifyLogin/",
 
 const verifyLogin = async (body) => {
-  // return;
   try {
     const userID = body.userID;
-    const selectQuery = `SELECT * FROM usersTable WHERE userId = ?`;
-
-    const [rows] = await pool.query(selectQuery, [userID]);
-
+    const [rows] = await pool.query(
+      `SELECT * FROM usersTable WHERE userId = ?`,
+      [userID]
+    );
     if (rows.length > 0) {
       let { employeeName } = rows[0];
       let token = jwt.sign(
@@ -64,193 +58,189 @@ const verifyLogin = async (body) => {
         tokenKey
       );
       return { data: "alreadyConnected", token, result: rows };
-    } else {
-      return { data: "dataNotFound" };
     }
+    return { data: "dataNotFound" };
   } catch (err) {
     console.error(err);
     return { error: "Internal Server Error" };
   }
 };
-const verifyPin = async (body) => {
-  try {
-    const phone = body.phoneNumber;
-    const pincode = body.pincode;
-    const forgetUniqueId = body.forgetUniqueId;
 
-    if (!phone || !pincode) {
-      return { error: "phone number or pincode not found" };
-    }
-
-    // Dev/test shortcut: accept the configured OTP (default 101010) when enabled.
-    if (Config.TEST.matchesOtp(pincode)) {
-      const [credentialRows] = await pool.query(
-        `SELECT userId FROM userCredential WHERE uniqueId = ?`,
-        [forgetUniqueId]
-      );
-      if (credentialRows.length > 0) {
-        return { Message: "Success", data: "correctPin" };
-      }
-      return { Message: "Error", Error: "Wrong pin code" };
-    }
-
-    const select = `SELECT * FROM userCredential WHERE uniqueId = ? and passwordResetPin = ?`;
-    const [rows] = await pool.query(select, [forgetUniqueId, pincode]);
-    console.log("rows", rows);
-    if (rows.length > 0) {
-      const pin = rows[0].passwordResetPin;
-      if (String(pincode) == String(pin)) {
-        return { Message: "Success", data: "correctPin" };
-      } else {
-        return { Message: "Error", Error: "wrongPin" };
-      }
-    } else {
-      return { Message: "Error", Error: "Wrong pin code" };
-    }
-  } catch (error) {
-    console.error(error);
-    return { Message: "Error", Error: "Internal Server Error" };
-  }
+const findCredentialByPhone = async (phoneNumber) => {
+  const [rows] = await pool.query(
+    `SELECT uc.* FROM userCredential uc
+     JOIN usersTable ut ON ut.userId = uc.userId
+     WHERE ut.phoneNumber = ? LIMIT 1`,
+    [phoneNumber]
+  );
+  return rows[0] || null;
 };
+
+// Step 1 of reset: create a one-time code, store only its hash, and send it.
+// The response is the same for known and unknown phones so an attacker cannot
+// use this endpoint to find registered phone numbers.
 const forgetRequest = async (body) => {
   try {
-    const phoneNumber = body.phoneNumber;
-    console.log("phoneNumber", phoneNumber);
-    const sql = `SELECT * FROM usersTable where phoneNumber = ?`;
-    const [rows] = await pool.query(sql, [phoneNumber]);
-
-    if (rows.length > 0) {
-      let { uniqueId } = rows[0];
-      let verfyCredential = `select * from userCredential where uniqueId=?`;
-      let [credentialResponces] = await pool.query(verfyCredential, [uniqueId]);
-      if (credentialResponces.length == 0) {
-        return { Message: "Error", Error: "wrong credential" };
-      }
-      // console.log("credentialResponces", credentialResponces);
-      // Use a fixed OTP in dev/test so local reset works without SMS delivery.
-      const pin = Config.TEST.OTP_ENABLED
-        ? Config.TEST.OTP
-        : crypto.randomInt(100000, 1000000);
-      const updateForgetPassStatus = `UPDATE userCredential SET passwordStatus =?, passwordResetPin = ? WHERE uniqueId = ?`;
-
-      let [updateResult] = await pool.query(updateForgetPassStatus, [
-        "requestedToReset",
-        pin,
-        uniqueId,
-      ]);
-      if (updateResult.affectedRows > 0)
-        return {
-          Message: "Success",
-          data: "requestedToChangePassword",
-          uniqueId,
-        };
+    const phoneNumber = String(body.phoneNumber || "").trim();
+    const credential = await findCredentialByPhone(phoneNumber);
+    if (!credential) {
       return {
-        Message: "Error",
-        Error: "something went wrong to request password changes",
+        Message: "Success",
+        data: "If this phone number is registered, a reset code has been sent.",
       };
-    } else {
-      return { Message: "Error", Error: "Phone number not found" };
     }
-  } catch (error) {
-    console.error(error);
-    return { error: "Internal Server Error" };
-  }
-};
-const updateChangeInpassword = async (body) => {
-  // return;
-  try {
-    let phoneNumber = body.phoneNumber;
-    let password = body.password.password;
-    let retypedPassword = body.password.retypedPassword;
-    let forgetUniqueId = body.forgetUniqueId;
 
-    if (password !== retypedPassword) {
-      return { error: "Passwords do not match" };
-    }
-    const salt = bcrypt.genSaltSync();
-    const encryptedPassword = bcrypt.hashSync(password, salt);
+    const pin = Config.TEST.OTP_ENABLED
+      ? String(Config.TEST.OTP)
+      : String(crypto.randomInt(100000, 1000000));
+    const pinHash = bcrypt.hashSync(pin, bcrypt.genSaltSync());
+    const ttl = Config.PASSWORD_RESET_TTL_MINUTES;
 
-    let update = `UPDATE userCredential SET password = ? WHERE uniqueId = ?`;
-    let [result] = await pool.query(update, [
-      encryptedPassword,
-      forgetUniqueId,
-    ]);
-    if (result.affectedRows > 0) {
-      return { Message: "Success", data: "passwordChanged" };
-    } else {
-      return { Message: "Error", Error: "unableToMakeChange" };
-    }
-  } catch (error) {
-    console.log("error");
-    return { Message: "Error", Error: "unableToMakeChange" };
-  }
-};
-let verifyPhoneNumberOfPinSender = async ({
-  plainSecretkey,
-  plainPhoneNumber,
-}) => {
-  try {
-    let selectSecretCode = `SELECT secret_key, phone_number FROM password_recovery_Phones `;
-    let [rowsOfPhones] = await pool.query(selectSecretCode);
-    if (rowsOfPhones.length == 0)
-      return {
-        Message: "Error",
-        Error: "No phone number found to respond pin code",
-      };
+    await pool.query(
+      `UPDATE userCredential
+       SET passwordStatus = 'requestedToReset',
+           passwordResetPinHash = ?,
+           passwordResetExpiresAt = DATE_ADD(NOW(), INTERVAL ? MINUTE),
+           passwordResetAttempts = 0,
+           passwordResetVerifiedAt = NULL
+       WHERE userId = ?`,
+      [pinHash, ttl, credential.userId]
+    );
 
-    for (const row of rowsOfPhones) {
-      const { secret_key, phone_number } = row;
-
-      const isMatchKey = bcrypt.compareSync(plainSecretkey, secret_key);
-      const isMatchPhone = bcrypt.compareSync(plainPhoneNumber, phone_number);
-
-      if (isMatchPhone && isMatchKey) {
-        return {
-          Message: "Success",
-        };
+    if (!Config.TEST.OTP_ENABLED) {
+      try {
+        await smsService.sendPasswordResetPin(phoneNumber, pin);
+      } catch (error) {
+        console.error("Reset SMS could not be sent:", error.message);
+        await pool.query(
+          `UPDATE userCredential
+           SET passwordResetPinHash = NULL, passwordResetExpiresAt = NULL,
+               passwordStatus = 'active'
+           WHERE userId = ?`,
+          [credential.userId]
+        );
+        return { Message: "Error", Error: "Could not send the reset code. Try again later." };
       }
     }
 
     return {
-      Message: "Error",
-      Error:
-        "wrong phone or secret key, please enter correct phone number and secret key",
+      Message: "Success",
+      data: "If this phone number is registered, a reset code has been sent.",
     };
   } catch (error) {
-    console.log("  error", error);
+    console.error("forgetRequest error:", error);
     return { Message: "Error", Error: "Internal Server Error" };
   }
 };
-let getPasswordResetPin = async () => {
-  try {
-    let selectPasswordRequest = `SELECT * FROM usersTable,userCredential WHERE userCredential.passwordStatus='requestedToReset' and userCredential.userId=usersTable.userId  limit 20`;
-    let [rows] = await pool.query(selectPasswordRequest);
-    if (rows.length <= 0) {
-      return [{ pinCode: "notFound", phoneNumber: "notFound" }];
-    }
-    const collections = [];
-    for (const row of rows) {
-      const { passwordResetPin, phoneNumber, uniqueId } = row;
-      collections.push({ phoneNumber, pinCode: passwordResetPin });
-      await pool.query(
-        `UPDATE userCredential SET passwordStatus = 'pinSentedToUser' WHERE uniqueId = ?`,
-        [uniqueId]
-      );
-    }
-    return collections;
-  } catch (error) {
-    console.log("error", error);
 
-    return "error";
+// Step 2: compare the code with the stored hash. On success mark the reset as
+// verified so step 3 can change the password.
+const verifyPin = async (body) => {
+  try {
+    const phoneNumber = String(body.phoneNumber || "").trim();
+    const pincode = String(body.pincode || "").trim();
+    if (!phoneNumber || !pincode) {
+      return { Message: "Error", Error: "phone number or pincode not found" };
+    }
+
+    const credential = await findCredentialByPhone(phoneNumber);
+    if (
+      !credential ||
+      !credential.passwordResetPinHash ||
+      !credential.passwordResetExpiresAt ||
+      new Date(credential.passwordResetExpiresAt).getTime() < Date.now()
+    ) {
+      return { Message: "Error", Error: "Wrong pin code" };
+    }
+    if (Number(credential.passwordResetAttempts) >= Config.PASSWORD_RESET_MAX_ATTEMPTS) {
+      return { Message: "Error", Error: "Too many wrong attempts. Request a new code." };
+    }
+
+    const isMatch =
+      Config.TEST.matchesOtp(pincode) ||
+      bcrypt.compareSync(pincode, credential.passwordResetPinHash);
+    if (!isMatch) {
+      await pool.query(
+        `UPDATE userCredential
+         SET passwordResetAttempts = passwordResetAttempts + 1
+         WHERE userId = ?`,
+        [credential.userId]
+      );
+      return { Message: "Error", Error: "Wrong pin code" };
+    }
+
+    await pool.query(
+      `UPDATE userCredential
+       SET passwordStatus = 'pinVerified',
+           passwordResetPinHash = NULL,
+           passwordResetExpiresAt = NULL,
+           passwordResetAttempts = 0,
+           passwordResetVerifiedAt = NOW()
+       WHERE userId = ?`,
+      [credential.userId]
+    );
+    return { Message: "Success", data: "correctPin" };
+  } catch (error) {
+    console.error("verifyPin error:", error);
+    return { Message: "Error", Error: "Internal Server Error" };
+  }
+};
+
+// Step 3: only after a verified code. The verified mark expires after the
+// same TTL, so it cannot be reused later.
+const updateChangeInpassword = async (body) => {
+  try {
+    const phoneNumber = String(body.phoneNumber || "").trim();
+    const password = body.password?.password;
+    const retypedPassword = body.password?.retypedPassword;
+
+    if (!phoneNumber) {
+      return { Message: "Error", Error: "Phone number is required" };
+    }
+    if (password !== retypedPassword) {
+      return { Message: "Error", Error: "Passwords do not match" };
+    }
+
+    const credential = await findCredentialByPhone(phoneNumber);
+    if (!credential) {
+      return { Message: "Error", Error: "unableToMakeChange" };
+    }
+    const ttl = Config.PASSWORD_RESET_TTL_MINUTES;
+    const [verifiedRows] = await pool.query(
+      `SELECT userId FROM userCredential
+       WHERE userId = ?
+         AND passwordResetVerifiedAt IS NOT NULL
+         AND passwordResetVerifiedAt >= DATE_SUB(NOW(), INTERVAL ? MINUTE)
+       LIMIT 1`,
+      [credential.userId, ttl]
+    );
+    if (verifiedRows.length === 0) {
+      return { Message: "Error", Error: "Please verify your reset code first." };
+    }
+
+    const encryptedPassword = bcrypt.hashSync(password, bcrypt.genSaltSync());
+    const [result] = await pool.query(
+      `UPDATE userCredential
+       SET password = ?, passwordStatus = 'active',
+           passwordResetPinHash = NULL, passwordResetExpiresAt = NULL,
+           passwordResetAttempts = 0, passwordResetVerifiedAt = NULL
+       WHERE userId = ?`,
+      [encryptedPassword, credential.userId]
+    );
+    if (result.affectedRows > 0) {
+      return { Message: "Success", data: "passwordChanged" };
+    }
+    return { Message: "Error", Error: "unableToMakeChange" };
+  } catch (error) {
+    console.error("updateChangeInpassword error:", error);
+    return { Message: "Error", Error: "unableToMakeChange" };
   }
 };
 
 module.exports = {
-  getPasswordResetPin,
   updateChangeInpassword,
   login,
   verifyLogin,
   verifyPin,
   forgetRequest,
-  verifyPhoneNumberOfPinSender,
 };

@@ -1,8 +1,12 @@
 const express = require("express");
-const { authMiddleware, authMiddleware2 } = require("../middleware/Auth");
+const {
+  authMiddleware,
+  authMiddleware2,
+  authMiddlewareIsAdmin,
+  authMiddlewareIsAdminOrEmployee,
+} = require("../middleware/Auth");
 const controllerData = require("../Controllers/Credit.controller");
 const router = express.Router();
-require("dotenv").config();
 const upload = require("../Utility/FiledataManager");
 const { validator } = require("../middleware/Validator");
 const {
@@ -10,10 +14,11 @@ const {
   updatePartiallyPaidInfo,
   confirmPayments,
 } = require("../Validations/Credit.schema.js");
+
 router.get(
   "/Credit/getUsersCreditList",
-  upload.single("collectedCreditFile"),
   authMiddleware,
+  authMiddlewareIsAdminOrEmployee,
   validator(getCreditList, "query"),
   controllerData.getCreditList
 );
@@ -21,6 +26,7 @@ router.get(
 router.post(
   "/updatePartiallyPaidInfo",
   authMiddleware,
+  authMiddlewareIsAdminOrEmployee,
   authMiddleware2,
   validator(updatePartiallyPaidInfo),
   controllerData.updatePartiallyPaidInfo
@@ -28,8 +34,9 @@ router.post(
 
 router.put(
   "/confirmPayments",
-  upload.single("collectedCreditFile"),
   authMiddleware,
+  upload.single("collectedCreditFile"),
+  authMiddlewareIsAdminOrEmployee,
   validator(confirmPayments),
   controllerData.confirmPayments
 );

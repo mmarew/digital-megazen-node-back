@@ -5,6 +5,7 @@ const {
   nextLedgerId,
   rebuildBalances,
   checkBalances,
+  productBelongsToBusiness,
 } = require("./Ledger.service");
 
 const listBalance = async (query) => {
@@ -166,6 +167,20 @@ const createAdjustment = async (data) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    const productOk = await productBelongsToBusiness(
+      conn,
+      data.ProductId,
+      data.businessId
+    );
+    const mainProductOk =
+      data.mainProductId === undefined ||
+      data.mainProductId === null ||
+      data.mainProductId === "" ||
+      (await productBelongsToBusiness(conn, data.mainProductId, data.businessId));
+    if (!productOk || !mainProductOk) {
+      await conn.rollback();
+      return { Message: "Error", Error: "product not found in this business" };
+    }
     const sourceId = await nextLedgerId(conn);
     const [result] = await conn.query(
       `INSERT INTO productBalance
@@ -203,6 +218,9 @@ const updateBalance = async (id, businessId, data) => {
     if (existing.length === 0) {
       return { Message: "Error", Error: "balance row not found" };
     }
+    if (existing[0].sourceType !== "adjustment") {
+      return { Message: "Error", Error: "Only manual adjustment rows can be edited" };
+    }
     const setClauses = [];
     const values = [];
     if (data.qtyChange !== undefined && data.qtyChange !== null && data.qtyChange !== "") {
@@ -233,7 +251,7 @@ const updateBalance = async (id, businessId, data) => {
 const deleteBalance = async (id, businessId) => {
   try {
     const [result] = await pool.query(
-      `DELETE FROM productBalance WHERE balanceId = ? AND businessId = ?`,
+      `DELETE FROM productBalance WHERE balanceId = ? AND businessId = ? AND sourceType = 'adjustment'`,
       [id, businessId]
     );
     if (result.affectedRows === 0) {

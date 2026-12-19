@@ -70,6 +70,7 @@ const runEmployeeTests = async () => {
       token: owner.token,
       body: {
         employeeId: employee.employeeId,
+        businessId: business.businessId,
         roles: ["Sales", "Purchase"],
       },
     });
@@ -105,6 +106,7 @@ const runEmployeeTests = async () => {
       token: owner.token,
       body: {
         employeeId: employee.employeeId,
+        businessId: business.businessId,
         userPassword: owner.registerPassword,
       },
     });
@@ -141,6 +143,7 @@ const runEmployeeTests = async () => {
       token: owner.token,
       body: {
         employeeId: employee.employeeId,
+        businessId: business.businessId,
         roles: ["Sales", "Purchase"],
       },
     });

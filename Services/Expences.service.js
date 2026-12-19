@@ -209,6 +209,13 @@ const registerExpenseTransaction = async (body) => {
     const businessName = await getUniqueBusinessName(businessId, userID);
     if (businessName == "you are not owner of this business")
       return { data: "you are not owner of this business" };
+    const [costRows] = await pool.query(
+      `SELECT costsId FROM costs WHERE costsId = ? AND businessId = ? LIMIT 1`,
+      [costsId, businessId]
+    );
+    if (costRows.length === 0) {
+      return { Message: "Error", Error: "cost item not found in this business" };
+    }
     // const costsId = costData.costsId;
     const insertQuery = `INSERT INTO expenses (costId, costAmount, costDescription, costRegisteredDate,attachedFilesName, businessId) VALUES (?, ?, ?, ?,?,?)`;
     const insertValues = [

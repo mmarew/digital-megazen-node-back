@@ -5,6 +5,7 @@ const {
   insertSale,
   syncSaleBalance,
   saleInventoryExpr,
+  productBelongsToBusiness,
 } = require("./Ledger.service");
 
 const CREDIT_LABELS = ["on credit", "credit", "credit paied", "credit paid"];
@@ -166,6 +167,20 @@ const createSale = async (data) => {
       };
     }
     await conn.beginTransaction();
+    const productOk = await productBelongsToBusiness(
+      conn,
+      data.ProductId,
+      data.businessId
+    );
+    const mainProductOk =
+      data.mainProductId === undefined ||
+      data.mainProductId === null ||
+      data.mainProductId === "" ||
+      (await productBelongsToBusiness(conn, data.mainProductId, data.businessId));
+    if (!productOk || !mainProductOk) {
+      await conn.rollback();
+      return { Message: "Error", Error: "product not found in this business" };
+    }
     const qty = asNumber(data.cashQty) + asNumber(data.creditQty);
     const allowNegative =
       data.allowNegativeStock === true || data.allowNegativeStock === "true";
@@ -223,6 +238,18 @@ const updateSale = async (id, businessId, data) => {
     if (existing.length === 0) {
       await conn.rollback();
       return { Message: "Error", Error: "sale not found" };
+    }
+    const nextProductId = data.ProductId ?? existing[0].ProductId;
+    const nextMainProductId =
+      data.mainProductId !== undefined ? data.mainProductId : existing[0].mainProductId;
+    const productOk = await productBelongsToBusiness(conn, nextProductId, businessId);
+    const mainProductOk =
+      nextMainProductId === null ||
+      nextMainProductId === "" ||
+      (await productBelongsToBusiness(conn, nextMainProductId, businessId));
+    if (!productOk || !mainProductOk) {
+      await conn.rollback();
+      return { Message: "Error", Error: "product not found in this business" };
     }
     const setClauses = [];
     const values = [];

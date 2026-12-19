@@ -16,11 +16,13 @@ const addEmployee = Joi.object({
 
 const removeEmployees = Joi.object({
   employeeId: id().required(),
+  businessId: id().required(),
   userPassword: Joi.string().max(72).required(),
 });
 
 const addEmployeesRoles = Joi.object({
   employeeId: id().required(),
+  businessId: id().required(),
   roles: Joi.alternatives()
     .try(Joi.array().max(50), Joi.string().max(300))
     .required()

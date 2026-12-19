@@ -1,4 +1,4 @@
-const { Joi, id, date } = require("./shared.schema");
+const { Joi } = require("./shared.schema");
 
 const login = Joi.object({
   phoneNumber: Joi.string().trim().min(4).max(50).required().messages({
@@ -13,20 +13,17 @@ const login = Joi.object({
 
 const verifyLogin = Joi.object({});
 
-const requestPasswordReset = Joi.object({});
-
 const verifyPin = Joi.object({
   phoneNumber: Joi.string().trim().min(4).max(50).required(),
   pincode: Joi.alternatives()
     .try(
-      Joi.string().trim().regex(/^\d{1,6}$/),
-      Joi.number().integer().min(0).max(999999),
+      Joi.string().trim().regex(/^\d{6}$/),
+      Joi.number().integer().min(100000).max(999999)
     )
     .required()
     .messages({
-      "alternatives.match": "pincode must be a 1-6 digit number",
+      "alternatives.match": "pincode must be a 6 digit number",
     }),
-  forgetUniqueId: Joi.string().uuid().max(90),
 });
 
 const forgetRequest = Joi.object({
@@ -34,21 +31,18 @@ const forgetRequest = Joi.object({
 });
 
 const updateChangeInpassword = Joi.object({
+  phoneNumber: Joi.string().trim().min(4).max(50).required(),
   password: Joi.object({
-    password: Joi.string().min(4).max(72).required(),
+    password: Joi.string().min(6).max(72).required(),
     retypedPassword: Joi.any().valid(Joi.ref("password")).required().messages({
       "any.only": "retypedPassword must match password",
     }),
-  })
-    .required()
-    .unknown(true),
-  forgetUniqueId: Joi.string().uuid().max(90).required(),
+  }).required(),
 });
 
 module.exports = {
   login,
   verifyLogin,
-  requestPasswordReset,
   verifyPin,
   forgetRequest,
   updateChangeInpassword,

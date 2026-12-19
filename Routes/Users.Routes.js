@@ -1,5 +1,4 @@
-let bcript = require("bcryptjs");
-
+const bcrypt = require("bcryptjs");
 const { pool } = require("../Config/db.config");
 const {
   RegisterUsersController,
@@ -16,6 +15,7 @@ const {
 } = require("../Validations/User.schema");
 let Router = require("express").Router();
 const path = "/";
+
 Router.post(
   path + "deleteUsers/",
   authMiddleware,
@@ -24,18 +24,9 @@ Router.post(
   deleteUsers
 );
 
-Router.post(
-  path + "RegisterUsers/",
-  validator(registerUser),
-  RegisterUsersController
-);
+Router.post(path + "RegisterUsers/", validator(registerUser), RegisterUsersController);
 
-Router.post(
-  path + "getMyProfile/",
-  authMiddleware,
-  validator(getMyProfileSchema),
-  getMyProfile
-);
+Router.post(path + "getMyProfile/", authMiddleware, validator(getMyProfileSchema), getMyProfile);
 
 Router.post(
   path + "updateUsers",
@@ -43,44 +34,40 @@ Router.post(
   authMiddleware2,
   validator(updateUsersSchema),
   async (req, res) => {
+    const conn = await pool.getConnection();
     try {
-      // return;
-      let { fullName, phoneNumber, oldPassword, newPassword, userID } =
-        req.body;
-      let query, values;
-      const salt = bcript.genSaltSync();
+      const { fullName, phoneNumber, newPassword, userID } = req.body;
+      await conn.beginTransaction();
 
-      const Encripted = bcript.hashSync(newPassword, salt);
-
-      if (newPassword === "noChangeOnPassword") {
-        query = `
-          UPDATE usersTable
-          SET phoneNumber = ?,
-              employeeName = ?
-          WHERE userId = ?
-        `;
-        values = [phoneNumber, fullName, userID];
-      } else {
-        query = `
-          UPDATE usersTable
-          SET phoneNumber = ?,
-              employeeName = ?,
-              password = ?
-          WHERE userId = ?
-        `;
-        values = [phoneNumber, fullName, Encripted, userID];
+      const [existing] = await conn.query(
+        `SELECT userId FROM usersTable WHERE phoneNumber = ? AND userId <> ? LIMIT 1`,
+        [phoneNumber, userID]
+      );
+      if (existing.length > 0) {
+        await conn.rollback();
+        return res.status(400).json({ Message: "Error", Error: "This phone number is registered before." });
       }
 
-      const result = await pool.query(query, values);
+      await conn.query(
+        `UPDATE usersTable SET phoneNumber = ?, employeeName = ? WHERE userId = ?`,
+        [phoneNumber, fullName, userID]
+      );
 
-      if (result.affectedRows === 0) {
-        return res.json({ data: "error 06.1" });
+      if (newPassword !== "noChangeOnPassword") {
+        const encrypted = bcrypt.hashSync(newPassword, bcrypt.genSaltSync());
+        await conn.query(
+          `UPDATE userCredential SET password = ? WHERE userId = ?`,
+          [encrypted, userID]
+        );
       }
-
-      res.json({ data: "your data is updated" });
+      await conn.commit();
+      return res.json({ data: "your data is updated" });
     } catch (error) {
-      console.error(error);
-      res.status(500).json({ data: "error 06.1" });
+      await conn.rollback();
+      console.error("updateUsers error:", error);
+      return res.status(500).json({ data: "error 06.1" });
+    } finally {
+      conn.release();
     }
   }
 );

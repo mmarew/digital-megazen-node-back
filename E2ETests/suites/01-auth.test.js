@@ -3,27 +3,17 @@ const jwt = require("jsonwebtoken");
 require("dotenv").config({ path: require("path").resolve(__dirname, "../../.env") });
 const { usersData } = require("../constants");
 const { api, assertEq, check, matrix } = require("../Utils");
-const { query } = require("../db");
 
 const signToken = (userID) => jwt.sign({ userID }, process.env.tokenKey);
 
 const decodeJwt = (token) =>
   JSON.parse(Buffer.from(token.split(".")[1], "base64").toString());
 
-// The public pin-list endpoint was removed for security. Tests read the pin
-// straight from the database, like an SMS provider would receive it.
-const fetchPin = async (phoneNumber) => {
-  const rows = await query(
-    `SELECT uc.passwordResetPin AS passwordResetPin
-     FROM userCredential uc
-     JOIN usersTable ut ON ut.userId = uc.userId
-     WHERE ut.phoneNumber = ? LIMIT 1`,
-    [phoneNumber]
-  );
-  if (rows.length === 0 || !rows[0].passwordResetPin) {
-    throw new Error(`pin not found for ${phoneNumber}`);
-  }
-  return String(rows[0].passwordResetPin);
+// In test mode the reset code equals TEST_OTP (see .env). Production sends a
+// random code by SMS, and only its hash is stored in the database.
+const fetchPin = async () => {
+  const pin = process.env.TEST_OTP || "101010";
+  return String(pin);
 };
 
 const runAuthTests = async () => {
@@ -200,27 +190,38 @@ const runAuthTests = async () => {
   });
 
   // ── Password reset cycle (on the OWNER account) ─────────────────────────
-  await check("forgetRequest — issues reset pin", async () => {
-    const res = await api("POST", "/forgetRequest", {
-      body: { phoneNumber: owner.registerPhone },
-    });
-    assertEq(res.status, 200, "status");
-    assertEq(res.data.Message, "Success", "Message");
-    assertEq(typeof res.data.uniqueId, "string", "uniqueId");
-    owner.forgetUniqueId = res.data.uniqueId;
-  });
-
-  await check("forgetRequest — unknown phone rejected", async () => {
-    const res = await api("POST", "/forgetRequest", {
-      body: { phoneNumber: "0999999999" },
+  await check("updateChangeInpassword — rejected before code verification", async () => {
+    const res = await api("POST", "/updateChangeInpassword/", {
+      body: {
+        phoneNumber: owner.registerPhone,
+        password: { password: "skipPin123", retypedPassword: "skipPin123" },
+      },
     });
     assertEq(res.status, 400, "status");
     assertEq(res.data.Message, "Error", "Message");
   });
 
+  await check("forgetRequest — responds without leaking account data", async () => {
+    const res = await api("POST", "/forgetRequest", {
+      body: { phoneNumber: owner.registerPhone },
+    });
+    assertEq(res.status, 200, "status");
+    assertEq(res.data.Message, "Success", "Message");
+    assertEq(res.data.uniqueId, undefined, "uniqueId not returned");
+  });
+
+  await check("forgetRequest — same reply for unknown phone", async () => {
+    const res = await api("POST", "/forgetRequest", {
+      body: { phoneNumber: "0999999999" },
+    });
+    assertEq(res.status, 200, "status");
+    assertEq(res.data.Message, "Success", "Message");
+    assertEq(res.data.uniqueId, undefined, "uniqueId not returned");
+  });
+
   let pinCode = null;
-  await check("requestPasswordReset — pin retrievable over HTTP", async () => {
-    pinCode = await fetchPin(owner.registerPhone);
+  await check("reset code is available in test mode", async () => {
+    pinCode = await fetchPin();
   });
 
   await check("verifyPin — wrong pin rejected", async () => {
@@ -228,7 +229,6 @@ const runAuthTests = async () => {
       body: {
         phoneNumber: owner.registerPhone,
         pincode: "000000",
-        forgetUniqueId: owner.forgetUniqueId,
       },
     });
     assertEq(res.status, 400, "status");
@@ -240,7 +240,6 @@ const runAuthTests = async () => {
       body: {
         phoneNumber: owner.registerPhone,
         pincode: pinCode,
-        forgetUniqueId: owner.forgetUniqueId,
       },
     });
     assertEq(res.status, 200, "status");
@@ -255,7 +254,6 @@ const runAuthTests = async () => {
         body: {
           phoneNumber: owner.registerPhone,
           password: { password: "newPass123", retypedPassword: "other456" },
-          forgetUniqueId: owner.forgetUniqueId,
         },
       });
       assertEq(res.status, 400, "status");
@@ -263,7 +261,7 @@ const runAuthTests = async () => {
     }
   );
 
-  await check("updateChangeInpassword — password changes", async () => {
+  await check("updateChangeInpassword — password changes after verification", async () => {
     const res = await api("POST", "/updateChangeInpassword/", {
       body: {
         phoneNumber: owner.registerPhone,
@@ -271,11 +269,21 @@ const runAuthTests = async () => {
           password: "brandNewPass1",
           retypedPassword: "brandNewPass1",
         },
-        forgetUniqueId: owner.forgetUniqueId,
       },
     });
     assertEq(res.status, 200, "status");
     assertEq(res.data.Message, "Success", "Message");
+  });
+
+  await check("verified reset mark cannot be reused", async () => {
+    const res = await api("POST", "/updateChangeInpassword/", {
+      body: {
+        phoneNumber: owner.registerPhone,
+        password: { password: "reusePass1", retypedPassword: "reusePass1" },
+      },
+    });
+    assertEq(res.status, 400, "status");
+    assertEq(res.data.Message, "Error", "Message");
   });
 
   await check("Login — works with the NEW password", async () => {
@@ -290,17 +298,12 @@ const runAuthTests = async () => {
   await check(
     "password restored to original for remaining suites",
     async () => {
-      const f = await api("POST", "/forgetRequest", {
+      await api("POST", "/forgetRequest", {
         body: { phoneNumber: owner.registerPhone },
       });
-      owner.forgetUniqueId = f.data.uniqueId;
-      const pin = await fetchPin(owner.registerPhone);
+      const pin = await fetchPin();
       const v = await api("POST", "/verifyPin", {
-        body: {
-          phoneNumber: owner.registerPhone,
-          pincode: pin,
-          forgetUniqueId: owner.forgetUniqueId,
-        },
+        body: { phoneNumber: owner.registerPhone, pincode: pin },
       });
       assertEq(v.data.Message, "Success", "verifyPin restore");
       const u = await api("POST", "/updateChangeInpassword/", {
@@ -310,7 +313,6 @@ const runAuthTests = async () => {
             password: owner.registerPassword,
             retypedPassword: owner.registerPassword,
           },
-          forgetUniqueId: owner.forgetUniqueId,
         },
       });
       assertEq(u.data.Message, "Success", "restore change");

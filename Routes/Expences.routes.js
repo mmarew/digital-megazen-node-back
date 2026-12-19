@@ -30,8 +30,7 @@ const {
   updateExpencesItem,
   deleteExpenceTransaction,
 } = require("../Validations/Expences.schema.js");
-router.post("/", () => {});
-router.get("/", () => {});
+
 router.post(
   "/Expences/deleteExpenceTransaction/",
   authMiddleware,
@@ -50,8 +49,8 @@ router.post(
 );
 router.post(
   "/Expences/updateMyexpencesList",
-  Upload.single("newlyAttachedFile"),
   authMiddleware,
+  Upload.single("newlyAttachedFile"),
   authMiddlewareIsAdmin,
   validator(updateMyExpensesList),
   updateMyExpensesListController
@@ -65,9 +64,9 @@ router.post(
   deleteExpenceItemController
 );
 router.post(
-  `/Expences/registerExpenceTransaction/`,
-  Upload.single("attachedFiles"),
+  "/Expences/registerExpenceTransaction/",
   authMiddleware,
+  Upload.single("attachedFiles"),
   authMiddlewareIsAdminOrEmployee,
   validator(registerExpenseTransaction),
   registerExpenseTransactionController
@@ -75,6 +74,7 @@ router.post(
 router.get(
   "/Expences/getExpTransactions",
   authMiddleware,
+  authMiddlewareIsAdminOrEmployee,
   validator(getExpTransactions, "query"),
   getExpTransactionsController
 );

@@ -5,6 +5,7 @@ const {
 } = require("../middleware/Auth");
 const { validator } = require("../middleware/Validator");
 const Upload = require("../Utility/FiledataManager");
+const { enforcePlanLimit } = require("../middleware/PlanLimits");
 const controller = require("../Controllers/Purchase.Controller");
 const {
   listPurchases,
@@ -34,17 +35,18 @@ router.get(
 
 router.post(
   "/Purchase",
-  Upload.single("selectedFile"),
   authMiddleware,
+  Upload.single("selectedFile"),
   authMiddlewareIsAdminOrEmployee,
+  enforcePlanLimit("purchases"),
   validator(createPurchase),
   controller.createPurchase
 );
 
 router.put(
   "/Purchase/:id",
-  Upload.single("newlyAttachedFile"),
   authMiddleware,
+  Upload.single("newlyAttachedFile"),
   authMiddlewareIsAdminOrEmployee,
   validator(updatePurchase),
   controller.updatePurchase

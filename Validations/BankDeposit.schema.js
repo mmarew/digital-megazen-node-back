@@ -20,6 +20,7 @@ const getDeposit = Joi.object({
 
 const updateDeposit = Joi.object({
   depositData: jsonStringOf({
+    businessId: id().required(),
     bankDepositsId: id().required(),
     depositedAmount: amount().required(),
     accountNumber: Joi.string().trim().min(1).max(50).required(),
@@ -29,7 +30,8 @@ const updateDeposit = Joi.object({
 });
 
 const deleteDeposit = Joi.object({
-  bankDepositsId: id().required(), // must be in body; query params are ignored by the service
+  businessId: id().required(),
+  bankDepositsId: id().required(),
   userPassword: Joi.string().max(72).required(),
 });
 

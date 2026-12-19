@@ -4,10 +4,12 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "client": "cd .. && cd Client && npm start",
+    "start": "nodemon index.js",
+    "start:prod": "node index.js",
+    "dev": "nodemon index.js",
     "test": "node E2ETests/runner.js",
-    "backup": "node Scripts/backupDb.js",
-    "start": "concurrently \"nodemon index.js\" \"npm run client\""
+    "db:reset": "node Scripts/resetDb.js",
+    "backup": "node Scripts/backupDb.js"
   },
   "keywords": [],
   "author": "",

@@ -1,9 +1,8 @@
 require("dotenv").config();
 const jwt = require("jsonwebtoken");
-const { pool, executeQuery } = require("../Config/db.config");
+const { executeQuery } = require("../Config/db.config");
 const Config = require("../Config/app.config");
 const bcrypt = require("bcryptjs");
-const { body } = require("express-validator");
 
 // Postman/curl commonly send: Authorization: Bearer <jwt>. Accept that format,
 // plus raw tokens in any of the supported locations.
@@ -26,183 +25,175 @@ let authMiddleware = (req, res, next) => {
   if (!tokenString) tokenString = req.params.token;
   if (!tokenString) tokenString = req.headers.authorization;
   tokenString = cleanToken(tokenString);
-  // console.log("tokenString=====", tokenString);
   if (!tokenString) {
     return res.status(401).json({ error: "No token provided." });
   }
   try {
-    // Assuming 'datas' contains the token
     const token = jwt.verify(tokenString, process.env.tokenKey);
-
-    // Attach the user ID to the request for future middleware or route handlers
     req.userID = token.userID;
     req.body.userID = token.userID;
-    // Call the next middleware or route handler
     return next();
   } catch (error) {
-    console.error("Error verifying token in Auth.js", error);
-    // If token verification fails, you might want to send an error response
     return res.status(401).json({ error: "Unauthorized" });
   }
 };
 
+// Confirms the password of the logged-in user (req.userID from the token).
+// A userPassword in the body is never used to choose a different account.
 let authMiddleware2 = async (req, res, next) => {
   try {
-    const { userPassword, userID } = req.body;
-
-    // Guard before bcrypt — compareSync(undefined, hash) throws and would
-    // surface as a 500 instead of a clean auth rejection
+    const { userPassword } = req.body || {};
+    const userID = req.userID;
     if (!userPassword || !userID) {
       return res.status(401).json({ error: "No password provided." });
     }
 
-    // Use parameterized queries to prevent SQL injection
-    const select = "SELECT * FROM  userCredential WHERE userId = ? LIMIT 1";
-    const rows = await executeQuery(select, [userID]);
-    if (rows.length === 0) {
-      // Use res.status().json() for consistent response
+    const rows = await executeQuery(
+      "SELECT * FROM userCredential WHERE userId = ? LIMIT 1",
+      [userID]
+    );
+    if (rows.length === 0 || !rows[0].password) {
       return res.status(401).json({ error: "User not found." });
     }
 
     const savedPassword = rows[0].password;
-    if (!savedPassword) {
-      return res.status(401).json({ error: "User not found." });
-    }
     const isMatch =
       Config.TEST.matchesPassword(userPassword) ||
-      bcrypt.compareSync(userPassword, savedPassword);
-    if (isMatch) {
-      // Attach user information to the request for future middleware or route handlers
-      req.userData = {
-        userID: rows[0].userId,
-        username: rows[0].username,
-        // Add more user-related information if needed
-      };
-      return next();
-    } else {
-      // Use res.status().json() for consistent response
+      bcrypt.compareSync(String(userPassword), savedPassword);
+    if (!isMatch) {
       return res.status(401).json({ data: "wrong Password." });
     }
+    req.body.userID = userID;
+    return next();
   } catch (error) {
-    // Log the error for debugging purposes
-    console.error(error);
-    // Use res.status().json() for consistent response
+    console.error("authMiddleware2 error:", error);
     return res.status(500).json({ error: "Internal server error." });
   }
 };
-let isAdmin = async (req, re) => {
-  try {
-    let { userID, businessId } = req.body;
-    // for get methodes
-    if (!businessId) {
-      businessId = req.query.businessId;
-    }
-    // for get methodes
-    if (!businessId) {
-      businessId = req.params.businessId;
-    }
 
-    if (!businessId || !userID) {
-      return res.status(401).json({ error: "User not found." });
-    }
-    // sql to verify if user is admin or owner
-    let sqlToGetBusiness = `select * from Business where BusinessID=? and ownerId=?`;
-    let [businessRows] = await pool.query(sqlToGetBusiness, [
-      businessId,
-      userID,
-    ]);
-    return businessRows;
-  } catch (error) {
-    console.log("Error on isAdmin", error);
-    return "Error";
+const parseJsonObject = (value) => {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
   }
 };
-let isEmployee = async (req) => {
-  try {
-    let { userID, businessId } = req.body;
-    // for get methodes
-    if (!businessId) {
-      businessId = req.query.businessId;
-    }
-    // for get methodes
-    if (!businessId) {
-      businessId = req.params.businessId;
-    }
 
-    let sqlToGetEmployee = `select * from employeeTable where userIdInEmployee=? and BusinessIDEmployee=?`;
-    let [employeeRows] = await pool.query(sqlToGetEmployee, [
-      userID,
-      businessId,
-    ]);
-    return employeeRows;
-  } catch (error) {
-    console.log("Errors on isEmployee", error);
-    return "Error";
+// Reads businessId from the request. For multipart JSON fields (textData,
+// depositData) the value is read from inside the JSON string.
+const resolveBusinessId = (req, keys = ["businessId"]) => {
+  const body = req.body || {};
+  const query = req.query || {};
+  const params = req.params || {};
+  const nested = [];
+  for (const field of ["textData", "depositData"]) {
+    const parsed = parseJsonObject(body[field]);
+    if (parsed) nested.push(parsed);
   }
-};
-let authMiddlewareIsAdmin = async (req, res, next) => {
-  let businessRows = await isAdmin(req, res);
-  if (businessRows == "Error") {
-    // Use res.status().json() for consistent response
-    return res.status(401).json({ error: "User not found." });
-  }
-  if (businessRows.length === 0) {
-    // Use res.status().json() for consistent response
-    return res.status(401).json({ error: "User not found." });
-  } else {
-    next();
-  }
-};
-let authMiddlewareIsEmployee = async (req, res, next) => {
-  let employeeRows = await isEmployee(req.body);
-  if (employeeRows == "Error") {
-    // Use res.status().json() for consistent response
-    return res.status(401).json({ error: "User not found." });
-  }
-  if (employeeRows.length === 0) {
-    // Use res.status().json() for consistent response
-    return res.status(401).json({ error: "User not found." });
-  } else {
-    next();
-  }
-};
-let authMiddlewareIsAdminOrEmployee = async (req, res, next) => {
-  try {
-    // console.log("req.body", req.body);
-    // return;
-    let businessRows = await isAdmin(req, res);
-    if (businessRows == "Error") {
-      return res.status(401).json({ error: "User not found." });
+  for (const key of keys) {
+    if (body[key] !== undefined && body[key] !== null && body[key] !== "") {
+      return body[key];
     }
-    if (businessRows.length === 0) {
-      // sql to verify if user is employee
-      let employeeRows = await isEmployee(req);
-      if (employeeRows == "Error") {
-        // Use res.status().json() for consistent response
-        return res.status(401).json({ error: "User not found." });
-      }
-      // return;
-      if (employeeRows.length === 0) {
-        // Use res.status().json() for consistent response
-        return res.status(401).json({ error: "You are not employee." });
-      } else {
-        next();
-      }
-    } else {
-      next();
+    if (query[key] !== undefined && query[key] !== null && query[key] !== "") {
+      return query[key];
     }
-  } catch (error) {
-    // Log the error for debugging purposes
-    console.error(error);
-    // Use res.status().json() for consistent response
-    return res.status(500).json({ error: "Internal server error." });
+    if (params[key] !== undefined && params[key] !== null && params[key] !== "") {
+      return params[key];
+    }
+    for (const obj of nested) {
+      if (obj[key] !== undefined && obj[key] !== null && obj[key] !== "") {
+        return obj[key];
+      }
+    }
   }
+  return null;
 };
+
+// Loads the business membership of the logged-in user. Returns null when the
+// user is not the owner and not an employee of that business.
+const getMembership = async (userID, businessId) => {
+  if (!userID || !businessId) return null;
+  const businessRows = await executeQuery(
+    "SELECT BusinessID, ownerId FROM Business WHERE BusinessID = ? LIMIT 1",
+    [businessId]
+  );
+  if (businessRows.length === 0) return null;
+  if (Number(businessRows[0].ownerId) === Number(userID)) {
+    return { businessId: Number(businessId), role: "owner", employeeId: null };
+  }
+  const employeeRows = await executeQuery(
+    `SELECT employeeId, employeeRole FROM employeeTable
+     WHERE userIdInEmployee = ? AND BusinessIDEmployee = ? LIMIT 1`,
+    [userID, businessId]
+  );
+  if (employeeRows.length === 0) return null;
+  return {
+    businessId: Number(businessId),
+    role: "employee",
+    employeeId: employeeRows[0].employeeId,
+    employeeRole: employeeRows[0].employeeRole,
+  };
+};
+
+// One access check for all business routes. It checks that the logged-in user
+// owns the business or is an employee of it, then stores the verified id in
+// req.businessId. Services must use req.businessId instead of trusting a
+// client-supplied id.
+const requireBusinessAccess =
+  ({ roles = ["owner", "employee"], keys = ["businessId"] } = {}) =>
+  async (req, res, next) => {
+    try {
+      const businessId = resolveBusinessId(req, keys);
+      if (!businessId) {
+        return res.status(400).json({
+          errors: [{ field: "businessId", message: "businessId is required" }],
+        });
+      }
+      if (!/^\d+$/.test(String(businessId))) {
+        return res.status(400).json({
+          errors: [{ field: "businessId", message: "businessId must be a valid id" }],
+        });
+      }
+      const membership = await getMembership(req.userID, businessId);
+      if (!membership) {
+        return res.status(403).json({ error: "You do not have access to this business." });
+      }
+      if (!roles.includes(membership.role)) {
+        return res.status(403).json({ error: "You are not allowed to do this action." });
+      }
+      req.businessId = membership.businessId;
+      req.businessRole = membership.role;
+      req.employeeId = membership.employeeId;
+      req.body.businessId = membership.businessId;
+      return next();
+    } catch (error) {
+      console.error("requireBusinessAccess error:", error);
+      return res.status(500).json({ error: "Internal server error." });
+    }
+  };
+
+let authMiddlewareIsAdmin = requireBusinessAccess({ roles: ["owner"] });
+let authMiddlewareIsEmployee = requireBusinessAccess({ roles: ["employee"] });
+let authMiddlewareIsAdminOrEmployee = requireBusinessAccess({
+  roles: ["owner", "employee"],
+});
+
+// Used by updateBusinessName, which names the business id targetBusinessId.
+let authMiddlewareIsAdminForTarget = requireBusinessAccess({
+  roles: ["owner"],
+  keys: ["targetBusinessId", "businessId"],
+});
 
 module.exports = {
   authMiddleware,
   authMiddleware2,
   authMiddlewareIsAdminOrEmployee,
   authMiddlewareIsAdmin,
+  authMiddlewareIsAdminForTarget,
   authMiddlewareIsEmployee,
+  requireBusinessAccess,
+  resolveBusinessId,
+  getMembership,
 };

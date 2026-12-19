@@ -14,6 +14,7 @@ const getCreditList = Joi.object({
 });
 
 const updatePartiallyPaidInfo = Joi.object({
+  businessId: id().required(),
   DeletableInfo: Joi.array()
     .items(
       Joi.object({
@@ -29,7 +30,6 @@ const updatePartiallyPaidInfo = Joi.object({
 const confirmPayments = Joi.object({
   textData: jsonStringOf({
     businessId: id().required(),
-    userID: id(),
     creditPaymentDate: date().required(),
     collectedAmount: amount().required(),
     data: Joi.object({

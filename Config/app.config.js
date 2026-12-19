@@ -37,6 +37,8 @@ const Config = {
   ALLOWED_CLIENTS: allowedClients.length ? allowedClients : defaultAllowedClients,
   // WS SMS gateway is local/dev-only by default.
   ALLOWED_WS_CLIENTS: allowedWsClients,
+  PASSWORD_RESET_TTL_MINUTES: Number(process.env.PASSWORD_RESET_TTL_MINUTES) || 10,
+  PASSWORD_RESET_MAX_ATTEMPTS: Number(process.env.PASSWORD_RESET_MAX_ATTEMPTS) || 5,
   TEST: {
     OTP_ENABLED: testOtpEnabled,
     OTP: testOtp,
@@ -59,6 +61,9 @@ const assertProductionSafety = () => {
   }
   if (Config.TEST.PASSWORD_ENABLED) {
     errors.push("USE_TEST_PASSWORD must be false in production.");
+  }
+  if (!process.env.SENT_API_KEY || !process.env.SENT_PROJECT_ID) {
+    errors.push("SENT_API_KEY and SENT_PROJECT_ID must be set in production.");
   }
   const hasLocalOrigin = Config.ALLOWED_CLIENTS.some((origin) =>
     /localhost|127\.0\.0\.1/i.test(origin)

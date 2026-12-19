@@ -1,5 +1,6 @@
 const database = require("../Database");
 const { pool } = require("../Config/db.config");
+const { PLANS, trialExpiryDate } = require("../Config/plans");
 require("dotenv").config();
 ////////////////////
 const date = new Date();
@@ -19,11 +20,23 @@ let createBusiness = async (body) => {
   if (Results.length > 0) {
     return { Message: "Error", Error: "already created business" };
   }
+  const [ownedRows] = await pool.query(
+    `SELECT COUNT(*) AS total FROM Business WHERE ownerId = ?`,
+    [userID]
+  );
+  if (Number(ownedRows[0].total) >= PLANS.trial.maxBusinesses) {
+    return {
+      Message: "Error",
+      Error: `Your plan allows ${PLANS.trial.maxBusinesses} business. Upgrade your plan to add more.`,
+    };
+  }
   return await database.createBusiness({
     businessName: businessName,
     ownerId: userID,
     source: fullTime,
     createdDate: createdDate,
+    plan: "trial",
+    planExpiresAt: trialExpiryDate(),
   });
 };
 
@@ -49,11 +62,11 @@ let getBusiness = async (userID) => {
   }
 };
 let updateBusinessName = async (body) => {
-  let { businessname, targetBusinessId } = body;
+  let { businessname, targetBusinessId, userID } = body;
   try {
     const query_updateBusinessName =
-      "UPDATE Business SET businessName = ? WHERE businessId = ?";
-    const values_updateBusinessName = [businessname, targetBusinessId];
+      "UPDATE Business SET businessName = ? WHERE businessId = ? AND ownerId = ?";
+    const values_updateBusinessName = [businessname, targetBusinessId, userID];
     let results = await pool.query(
       query_updateBusinessName,
       values_updateBusinessName

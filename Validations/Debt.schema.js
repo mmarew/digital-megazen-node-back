@@ -17,6 +17,8 @@ const confirmDebtPayment = Joi.object({
 });
 
 const deleteDebtData = Joi.object({
+  businessId: id().required(),
+  userPassword: Joi.string().max(72).required(),
   deletableItem: Joi.object({
     dailySalesId: id().required(),
   })
@@ -25,6 +27,7 @@ const deleteDebtData = Joi.object({
 });
 
 const deletePaidMoneyData = Joi.object({
+  businessId: id().required(),
   paymentId: id().required(),
   dailySalesId: id().required(),
   attachedDebtPaymbentFilesName: Joi.string().max(1000),
