@@ -2,7 +2,7 @@ const businessService = require("../Services/business.service");
 let createBusiness = async (req, res) => {
   let result = await businessService.createBusiness(req.body);
   let { Message } = result;
-  if (Message == "Error") res.status(400).json(result);
+  if (Message == "Error") res.status(result.statusCode || 400).json(result);
   else res.json(result);
 };
 let getBusiness = async (req, res) => {

@@ -13,12 +13,16 @@ const debtPurchaseLabels = ["on debt", "debt", "on credit", "credit"];
 const isCreditSaleRow = (row) =>
   asNumber(row?.creditsalesQty) > 0 ||
   creditSaleLabels.includes(
-    String(row?.salesTypeValues || "").trim().toLowerCase()
+    String(row?.salesTypeValues || "")
+      .trim()
+      .toLowerCase(),
   );
 
 const isDebtPurchaseRow = (row) =>
   debtPurchaseLabels.includes(
-    String(row?.purchasePaymentType || "").trim().toLowerCase()
+    String(row?.purchasePaymentType || "")
+      .trim()
+      .toLowerCase(),
   ) ||
   (row?.debtDueDate &&
     dateKey(row.debtDueDate) !== "" &&
@@ -148,7 +152,7 @@ const listLedger = async (query) => {
            THEN l.purchaseQty * l.unitCost
            ELSE 0 END), 0) AS purchaseAmount
        FROM (${LEDGER_SELECT}) AS l ${whereSql}`,
-      [...innerValues, ...outerValues]
+      [...innerValues, ...outerValues],
     );
     const total = Number(aggRows?.[0]?.total || 0);
     const salesAmount = Number(aggRows?.[0]?.salesAmount || 0);
@@ -158,7 +162,7 @@ const listLedger = async (query) => {
       `SELECT l.* FROM (${LEDGER_SELECT}) AS l ${whereSql}
        ORDER BY l.registeredTimeDaily DESC, l.dailySalesId DESC
        LIMIT ? OFFSET ?`,
-      [...innerValues, ...outerValues, safeLimit, offset]
+      [...innerValues, ...outerValues, safeLimit, offset],
     );
 
     return {
@@ -182,7 +186,9 @@ const getLedgerRecord = async (id, businessId) => {
       return { Message: "Error", Error: "transaction not found" };
     }
     const ledger = await getBusinessLedgerRows(pool, businessId);
-    const match = ledger.find((item) => Number(item.dailySalesId) === Number(id));
+    const match = ledger.find(
+      (item) => Number(item.dailySalesId) === Number(id),
+    );
     if (match) row.inventoryItem = match.inventoryItem;
     return { Message: "Success", data: classifyTransaction(row) };
   } catch (error) {

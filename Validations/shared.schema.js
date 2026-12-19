@@ -11,6 +11,17 @@ const Joi = require("joi");
 
 const emptyValues = ["", null, "null", "undefined"];
 
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const uuid = () =>
+  Joi.string()
+    .trim()
+    .lowercase()
+    .pattern(UUID_V4_RE, "uuidv4")
+    .messages({
+      "string.pattern.name": "{{#label}} must be a valid uuidv4",
+    });
+
 const id = () =>
   Joi.alternatives()
     .empty(emptyValues)
@@ -81,4 +92,4 @@ const jsonStringOf = (subSchema) =>
       return value;
     });
 
-module.exports = { Joi, id, amount, date, booleanish, jsonStringOf };
+module.exports = { Joi, id, uuid, amount, date, booleanish, jsonStringOf };

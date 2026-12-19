@@ -38,15 +38,21 @@ let registerExpenseTransaction = async (req, res) => {
   console.log("fileName", fileName);
   req.body.attachedFiles = fileName;
 
-  let Results = await serviceData.registerExpenseTransaction(req.body);
+  let Results = await serviceData.registerExpenseTransaction({
+    ...req.body,
+    userID: req.userID,
+  });
   let { Message } = Results;
   if (Message == "Error") return res.status(400).json(Results);
   res.json(Results);
 };
 let updateMyExpensesList = async (req, res) => {
   let fileName = req?.file?.filename;
-  req.body.fileName = fileName;
-  let Results = await serviceData.updateMyExpensesList(req.body);
+  let Results = await serviceData.updateMyExpensesList({
+    ...req.body,
+    fileName,
+    userID: req.userID,
+  });
   let { Message } = Results;
   if (Message == "Error") return res.status(400).json(Results);
   res.json(Results);

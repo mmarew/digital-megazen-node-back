@@ -21,6 +21,9 @@ const SUITES = [
   ["03", "./suites/03-employees.test.js", "runEmployeeTests"],
   ["04", "./suites/04-ledger.test.js", "runLedgerTests"],
   ["05", "./suites/05-tenancy.test.js", "runTenancyTests"],
+  ["06", "./suites/06-roles.test.js", "runRoleTests"],
+  ["07", "./suites/07-billing.test.js", "runBillingTests"],
+  ["08", "./suites/08-all-apis.test.js", "runAllApisTests"],
 ];
 
 const filterArgs = process.argv.slice(2);

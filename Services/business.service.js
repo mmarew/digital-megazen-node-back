@@ -1,6 +1,11 @@
 const database = require("../Database");
 const { pool } = require("../Config/db.config");
-const { PLANS, trialExpiryDate } = require("../Config/plans");
+const {
+  getActiveSubscription,
+  getPlanByCode,
+  createTrialForFirstBusiness,
+  syncBusinessPlan,
+} = require("./subscription.service");
 require("dotenv").config();
 ////////////////////
 const date = new Date();
@@ -14,30 +19,82 @@ const fullTime = `${year}-${month}-${day} ${hour}:${minute}`;
 
 let createBusiness = async (body) => {
   let { businessName, userID, createdDate } = body;
-  let verifyExistance = `SELECT * FROM Business WHERE BusinessName =? and ownerId=?`;
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [Results] = await conn.query(
+      `SELECT BusinessID FROM Business WHERE BusinessName = ? AND ownerId = ? LIMIT 1`,
+      [businessName, userID]
+    );
+    if (Results.length > 0) {
+      await conn.rollback();
+      return { Message: "Error", Error: "already created business" };
+    }
+    const [[ownedRows]] = await conn.query(
+      `SELECT COUNT(*) AS total FROM Business WHERE ownerId = ?`,
+      [userID]
+    );
+    const ownedCount = Number(ownedRows.total);
 
-  let [Results] = await pool.query(verifyExistance, [businessName, userID]);
-  if (Results.length > 0) {
-    return { Message: "Error", Error: "already created business" };
+    let activeSub = await getActiveSubscription(conn, userID, { forUpdate: true });
+    const [[historyRow]] = await conn.query(
+      `SELECT COUNT(*) AS total FROM customerSubscription WHERE customerId = ?`,
+      [userID]
+    );
+    const hadSubscription = Number(historyRow.total) > 0;
+
+    if (!activeSub) {
+      if (hadSubscription || ownedCount > 0) {
+        await conn.rollback();
+        return {
+          Message: "Error",
+          Error: "Your subscription has ended. Buy a plan to create another business.",
+          code: "SUBSCRIPTION_REQUIRED",
+          statusCode: 402,
+        };
+      }
+    } else {
+      const plan = await getPlanByCode(conn, activeSub.planCode);
+      if (!plan || ownedCount >= Number(plan.maxBusinesses)) {
+        await conn.rollback();
+        return {
+          Message: "Error",
+          Error: `Your ${plan ? plan.planName : activeSub.planCode} plan allows ${plan ? plan.maxBusinesses : 0} business. Upgrade your plan to add more.`,
+          code: "PLAN_LIMIT_REACHED",
+          statusCode: 402,
+        };
+      }
+    }
+
+    const created = await database.createBusiness({
+      businessName,
+      ownerId: userID,
+      source: fullTime,
+      createdDate,
+      plan: activeSub ? activeSub.planCode : "trial",
+      planExpiresAt: activeSub ? activeSub.endDate : null,
+      executor: conn,
+    });
+    if (created.Message === "Error") {
+      await conn.rollback();
+      return created;
+    }
+
+    if (!hadSubscription) {
+      await createTrialForFirstBusiness(conn, userID, userID);
+    } else if (activeSub) {
+      await syncBusinessPlan(conn, userID);
+    }
+
+    await conn.commit();
+    return { Message: "Success", data: "Business created successfully" };
+  } catch (error) {
+    await conn.rollback();
+    console.error("createBusiness error:", error);
+    return { Message: "Error", Error: "Unable to create business" };
+  } finally {
+    conn.release();
   }
-  const [ownedRows] = await pool.query(
-    `SELECT COUNT(*) AS total FROM Business WHERE ownerId = ?`,
-    [userID]
-  );
-  if (Number(ownedRows[0].total) >= PLANS.trial.maxBusinesses) {
-    return {
-      Message: "Error",
-      Error: `Your plan allows ${PLANS.trial.maxBusinesses} business. Upgrade your plan to add more.`,
-    };
-  }
-  return await database.createBusiness({
-    businessName: businessName,
-    ownerId: userID,
-    source: fullTime,
-    createdDate: createdDate,
-    plan: "trial",
-    planExpiresAt: trialExpiryDate(),
-  });
 };
 
 let deleteBusiness = async (body) => {

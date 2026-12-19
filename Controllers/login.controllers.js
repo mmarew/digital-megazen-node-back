@@ -4,7 +4,7 @@ let login = async (req, res) => {
   try {
     const { phoneNumber, Password } = req.body;
     const result = await loginService.login(phoneNumber, Password);
-    if (result.Message == "Error") return res.status(400).json(result);
+    if (result.Message == "Error") return res.status(result.statusCode || 400).json(result);
     return res.json(result);
   } catch (error) {
     console.error(error);

@@ -6,6 +6,7 @@ const {
   authMiddlewareIsAdminOrEmployee,
 } = require("../middleware/Auth");
 const controllerData = require("../Controllers/Business.controllers");
+const { requireCustomer } = require("../middleware/RoleAuth");
 const { validator } = require("../middleware/Validator");
 const {
   createBusiness,
@@ -27,12 +28,14 @@ const Router = require("express").Router();
 Router.post(
   "/business/createbusiness",
   authMiddleware,
+  requireCustomer,
   validator(createBusiness),
   createBusinessController
 );
 Router.get(
   "/business/getBusiness",
   authMiddleware,
+  requireCustomer,
   validator(getBusiness, "query"),
   getBusinessController
 );

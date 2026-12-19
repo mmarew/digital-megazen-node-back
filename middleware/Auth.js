@@ -9,7 +9,7 @@ const bcrypt = require("bcryptjs");
 const cleanToken = (value) =>
   typeof value === "string" ? value.replace(/^Bearer\s+/i, "").trim() : value;
 
-let authMiddleware = (req, res, next) => {
+let authMiddleware = async (req, res, next) => {
   // GET requests have no body; authMiddleware still needs to attach userID.
   if (!req.body) {
     Object.defineProperty(req, "body", {
@@ -32,6 +32,17 @@ let authMiddleware = (req, res, next) => {
     const token = jwt.verify(tokenString, process.env.tokenKey);
     req.userID = token.userID;
     req.body.userID = token.userID;
+    // Public actor id for audit fields. Existing legacy routes keep working
+    // when a token points to a missing user (their services return empty data).
+    try {
+      const rows = await executeQuery(
+        "SELECT uniqueId FROM usersTable WHERE userId = ? LIMIT 1",
+        [token.userID]
+      );
+      req.userUniqueId = rows[0]?.uniqueId || null;
+    } catch (lookupError) {
+      req.userUniqueId = null;
+    }
     return next();
   } catch (error) {
     return res.status(401).json({ error: "Unauthorized" });
@@ -155,6 +166,14 @@ const requireBusinessAccess =
         return res.status(400).json({
           errors: [{ field: "businessId", message: "businessId must be a valid id" }],
         });
+      }
+      const [customerRole] = await executeQuery(
+        `SELECT 1 FROM userRoles ur JOIN roles r ON r.roleId = ur.roleId
+         WHERE ur.userId = ? AND ur.status = 'active' AND r.roleName = 'customer' LIMIT 1`,
+        [req.userID]
+      );
+      if (!customerRole) {
+        return res.status(403).json({ error: "You do not have an active customer role." });
       }
       const membership = await getMembership(req.userID, businessId);
       if (!membership) {

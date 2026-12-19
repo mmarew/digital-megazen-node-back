@@ -14,7 +14,11 @@ const Purchase = require("./Purchase.routes.js");
 const Balance = require("./Balance.routes.js");
 const Ledger = require("./Ledger.routes.js");
 const Archive = require("./Archive.routes.js");
+const Roles = require("./Role.routes.js");
+const Billing = require("./Billing.routes.js");
 
+Router.use(Roles);
+Router.use(Billing);
 Router.use(Ledger);
 Router.use(Archive);
 Router.use(Sales);

@@ -252,3 +252,201 @@ CREATE TABLE IF NOT EXISTS CashOnHand (
   KEY idx_cash_business (businessId),
   CONSTRAINT fk_cash_business FOREIGN KEY (businessId) REFERENCES Business(BusinessID) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Fixed platform roles. Role ids are fixed internal values and are never
+-- returned by an API. roleUniqueId is the public uuidv4 value.
+CREATE TABLE IF NOT EXISTS roles (
+  roleId TINYINT UNSIGNED NOT NULL,
+  roleUniqueId CHAR(36) NOT NULL,
+  roleName VARCHAR(50) NOT NULL,
+  roleDescription VARCHAR(255) NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME NULL,
+  PRIMARY KEY (roleId),
+  UNIQUE KEY uniq_roles_uniqueId (roleUniqueId),
+  UNIQUE KEY uniq_roles_name (roleName)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS userRoles (
+  userRoleId INT NOT NULL AUTO_INCREMENT,
+  userRoleUniqueId CHAR(36) NOT NULL,
+  userId INT NOT NULL,
+  roleId TINYINT UNSIGNED NOT NULL,
+  status ENUM('active','inactive','suspend') NOT NULL DEFAULT 'active',
+  statusReason VARCHAR(500) NULL,
+  createdBy INT NULL,
+  updatedBy INT NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (userRoleId),
+  UNIQUE KEY uniq_userRoles_uniqueId (userRoleUniqueId),
+  UNIQUE KEY uniq_userRoles_pair (userId, roleId),
+  KEY idx_userRoles_user_status (userId, status),
+  KEY idx_userRoles_role_status (roleId, status),
+  CONSTRAINT fk_userRoles_user FOREIGN KEY (userId) REFERENCES usersTable(userId) ON DELETE CASCADE,
+  CONSTRAINT fk_userRoles_role FOREIGN KEY (roleId) REFERENCES roles(roleId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS userRoleStatusHistory (
+  historyId INT NOT NULL AUTO_INCREMENT,
+  historyUniqueId CHAR(36) NOT NULL,
+  userRoleId INT NOT NULL,
+  userRoleUniqueId CHAR(36) NOT NULL,
+  userId INT NOT NULL,
+  userUniqueId CHAR(36) NOT NULL,
+  roleId TINYINT UNSIGNED NOT NULL,
+  roleUniqueId CHAR(36) NOT NULL,
+  oldStatus ENUM('active','inactive','suspend') NULL,
+  newStatus ENUM('active','inactive','suspend') NOT NULL,
+  reason VARCHAR(500) NULL,
+  changedBy INT NULL,
+  changedByUniqueId CHAR(36) NULL,
+  changedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (historyId),
+  UNIQUE KEY uniq_userRoleHistory_uniqueId (historyUniqueId),
+  KEY idx_userRoleHistory_userRole (userRoleUniqueId, changedAt),
+  KEY idx_userRoleHistory_user (userUniqueId, changedAt),
+  KEY idx_userRoleHistory_changedAt (changedAt)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS customerDeposit (
+  depositId INT NOT NULL AUTO_INCREMENT,
+  uniqueId CHAR(36) NOT NULL,
+  customerId INT NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  currency CHAR(3) NOT NULL DEFAULT 'ETB',
+  method ENUM('manual','gateway') NOT NULL,
+  provider VARCHAR(30) NULL,
+  status ENUM('requested','PENDING','approved','COMPLETED','rejected','FAILED') NOT NULL DEFAULT 'requested',
+  reference VARCHAR(100) NULL,
+  payerPhone VARCHAR(30) NULL,
+  externalTransactionId VARCHAR(255) NULL,
+  receiptFileName VARCHAR(300) NULL,
+  checkoutUrl TEXT NULL,
+  paymentMethod VARCHAR(100) NULL,
+  gatewayMessage VARCHAR(2000) NULL,
+  paidAt DATETIME NULL,
+  rejectReason VARCHAR(2000) NULL,
+  reviewedBy INT NULL,
+  reviewedAt DATETIME NULL,
+  createdBy INT NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (depositId),
+  UNIQUE KEY uniq_deposit_uniqueId (uniqueId),
+  UNIQUE KEY uniq_deposit_externalTxn (externalTransactionId),
+  KEY idx_deposit_customer_created (customerId, createdAt),
+  KEY idx_deposit_status (status),
+  KEY idx_deposit_customer_status (customerId, status),
+  CONSTRAINT fk_deposit_customer FOREIGN KEY (customerId) REFERENCES usersTable(userId) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS customerBalance (
+  balanceId INT NOT NULL AUTO_INCREMENT,
+  uniqueId CHAR(36) NOT NULL,
+  customerId INT NOT NULL,
+  transactionType ENUM('Deposit','Subscription','Refund','Adjustment') NOT NULL,
+  transactionUniqueId CHAR(36) NOT NULL,
+  adjustmentType ENUM('creation','reversal','adjustment') NOT NULL DEFAULT 'creation',
+  amount DECIMAL(12,2) NOT NULL,
+  netBalance DECIMAL(12,2) NOT NULL,
+  note VARCHAR(500) NULL,
+  createdBy INT NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (balanceId),
+  UNIQUE KEY uniq_balance_uniqueId (uniqueId),
+  UNIQUE KEY uniq_balance_event (transactionType, transactionUniqueId, adjustmentType),
+  KEY idx_balance_customer_row (customerId, balanceId),
+  KEY idx_balance_txn (transactionType, transactionUniqueId),
+  CONSTRAINT fk_balance_customer FOREIGN KEY (customerId) REFERENCES usersTable(userId) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS subscriptionPlan (
+  planId INT NOT NULL AUTO_INCREMENT,
+  planUniqueId CHAR(36) NOT NULL,
+  planCode VARCHAR(30) NOT NULL,
+  planName VARCHAR(100) NOT NULL,
+  description VARCHAR(1000) NULL,
+  isFree TINYINT(1) NOT NULL DEFAULT 0,
+  isActive TINYINT(1) NOT NULL DEFAULT 1,
+  maxBusinesses INT NOT NULL,
+  maxProducts INT NOT NULL,
+  maxEmployees INT NOT NULL,
+  maxSalesPerMonth INT NOT NULL,
+  maxPurchasesPerMonth INT NOT NULL,
+  createdBy INT NULL,
+  updatedBy INT NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (planId),
+  UNIQUE KEY uniq_plan_uniqueId (planUniqueId),
+  UNIQUE KEY uniq_plan_code (planCode)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS subscriptionPricing (
+  pricingId INT NOT NULL AUTO_INCREMENT,
+  pricingUniqueId CHAR(36) NOT NULL,
+  planId INT NOT NULL,
+  price DECIMAL(12,2) NOT NULL,
+  currency CHAR(3) NOT NULL DEFAULT 'ETB',
+  durationDays INT NOT NULL,
+  effectiveFrom DATE NOT NULL,
+  effectiveTo DATE NULL,
+  isActive TINYINT(1) NOT NULL DEFAULT 1,
+  createdBy INT NULL,
+  updatedBy INT NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (pricingId),
+  UNIQUE KEY uniq_pricing_uniqueId (pricingUniqueId),
+  KEY idx_pricing_plan_dates (planId, isActive, effectiveFrom, effectiveTo),
+  CONSTRAINT fk_pricing_plan FOREIGN KEY (planId) REFERENCES subscriptionPlan(planId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS customerSubscription (
+  subscriptionId INT NOT NULL AUTO_INCREMENT,
+  subscriptionUniqueId CHAR(36) NOT NULL,
+  customerId INT NOT NULL,
+  pricingId INT NOT NULL,
+  planCode VARCHAR(30) NOT NULL,
+  planName VARCHAR(100) NOT NULL,
+  pricePaid DECIMAL(12,2) NOT NULL,
+  currency CHAR(3) NOT NULL,
+  durationDays INT NOT NULL,
+  startDate DATETIME NOT NULL,
+  endDate DATETIME NOT NULL,
+  status ENUM('active','expired','cancelled') NOT NULL DEFAULT 'active',
+  purchasedBy INT NULL,
+  cancelledBy INT NULL,
+  cancelledAt DATETIME NULL,
+  cancelReason VARCHAR(1000) NULL,
+  createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (subscriptionId),
+  UNIQUE KEY uniq_subscription_uniqueId (subscriptionUniqueId),
+  KEY idx_subscription_customer_status (customerId, status, endDate),
+  KEY idx_subscription_customer_start (customerId, startDate),
+  CONSTRAINT fk_subscription_customer FOREIGN KEY (customerId) REFERENCES usersTable(userId) ON DELETE CASCADE,
+  CONSTRAINT fk_subscription_pricing FOREIGN KEY (pricingId) REFERENCES subscriptionPricing(pricingId)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Fixed roles seed. UUIDs stay constant across seed runs.
+INSERT IGNORE INTO roles (roleId, roleUniqueId, roleName, roleDescription) VALUES
+  (1, '2e508ef2-2089-49e3-a062-38926b14696b', 'super_admin', 'Full platform control.'),
+  (2, '2ffc3d7b-72b3-4bb1-b884-38a1e753470a', 'admin', 'Daily platform operations.'),
+  (3, 'a3ec30ee-aaa8-4ac6-b67a-38935d49b08d', 'customer', 'Customer and business owner.'),
+  (4, '9c4daf23-8d2b-43e0-bdd7-27238974db64', 'system', 'Internal automated system actor.');
+
+-- Internal system account: no credential row, so it cannot log in.
+INSERT IGNORE INTO usersTable (uniqueId, userName, employeeName, phoneNumber)
+VALUES ('e9bac27e-73d0-4a82-a7fa-de7dde7d3e22', 'system', 'MegaZen System', 'system');
+
+INSERT IGNORE INTO userRoles (userRoleUniqueId, userId, roleId, status, statusReason, createdBy, updatedBy, createdAt, updatedAt)
+SELECT '69ca4f40-4ec6-43c2-925f-68554c3d12ac', u.userId, 4, 'active', 'system seed', NULL, NULL, NOW(), NOW()
+FROM usersTable u WHERE u.uniqueId = 'e9bac27e-73d0-4a82-a7fa-de7dde7d3e22';
+
+INSERT IGNORE INTO userRoleStatusHistory
+  (historyUniqueId, userRoleId, userRoleUniqueId, userId, userUniqueId, roleId, roleUniqueId, oldStatus, newStatus, reason, changedBy, changedByUniqueId, changedAt)
+SELECT '4ffcd2ee-f8b2-49b5-b874-a40ef0d04a6b', ur.userRoleId, ur.userRoleUniqueId, ur.userId, u.uniqueId, ur.roleId, r.roleUniqueId, NULL, 'active', 'system seed', NULL, NULL, NOW()
+FROM userRoles ur JOIN usersTable u ON u.userId = ur.userId JOIN roles r ON r.roleId = ur.roleId
+WHERE ur.userRoleUniqueId = '69ca4f40-4ec6-43c2-925f-68554c3d12ac';

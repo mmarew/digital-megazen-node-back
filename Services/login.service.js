@@ -31,6 +31,18 @@ let login = async (phoneNumber, password) => {
       Config.TEST.matchesPassword(password) ||
       bcrypt.compareSync(String(password), savedPassword);
     if (isMatch) {
+      const [activeRoles] = await pool.query(
+        `SELECT r.roleName FROM userRoles ur JOIN roles r ON r.roleId = ur.roleId
+         WHERE ur.userId = ? AND ur.status = 'active'`,
+        [rows[0].userId]
+      );
+      if (activeRoles.length === 0) {
+        return {
+          Message: "Error",
+          Error: "Your account has no active role. Contact support.",
+          statusCode: 403,
+        };
+      }
       let token = jwt.sign(
         { userID: rows[0].userId, usersFullName: employeeName },
         tokenKey

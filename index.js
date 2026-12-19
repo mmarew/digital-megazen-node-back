@@ -61,6 +61,13 @@ const port = Config.PORT;
 const startServer = async () => {
   try {
     await Databases.createBasicTables();
+    const { expireSubscriptions } = require("./Services/subscription.service");
+    const runExpiry = () => expireSubscriptions().catch((error) => {
+      console.error("Subscription expiry job failed:", error.message);
+    });
+    await runExpiry();
+    const expiryTimer = setInterval(runExpiry, 60 * 60 * 1000);
+    if (expiryTimer.unref) expiryTimer.unref();
     httpServer.listen(port, () => {
       console.log(`Server is listening on port ${port}`);
     });

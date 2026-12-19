@@ -200,9 +200,18 @@ const runTenancyTests = async () => {
   });
 
   await check("expired trial blocks new sales with 402", async () => {
+    const subs = await query(
+      `SELECT subscriptionId, endDate FROM customerSubscription
+       WHERE customerId = ? AND planCode = 'trial' AND status = 'active'
+       ORDER BY subscriptionId DESC LIMIT 1`,
+      [owner.userID]
+    );
+    if (subs.length === 0) throw new Error("owner trial subscription not found");
+    const originalEnd = subs[0].endDate;
     await query(
-      `UPDATE Business SET planExpiresAt = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE BusinessID = ?`,
-      [ownBusinessId]
+      `UPDATE customerSubscription SET endDate = DATE_SUB(NOW(), INTERVAL 1 DAY)
+       WHERE subscriptionId = ?`,
+      [subs[0].subscriptionId]
     );
     try {
       const res = await api("POST", "/Sales", {
@@ -210,11 +219,11 @@ const runTenancyTests = async () => {
         body: { businessId: ownBusinessId },
       });
       assertEq(res.status, 402, "status");
-      assertEq(res.data.code, "TRIAL_EXPIRED", "code");
+      assertEq(res.data.code, "SUBSCRIPTION_REQUIRED", "code");
     } finally {
       await query(
-        `UPDATE Business SET planExpiresAt = DATE_ADD(NOW(), INTERVAL 14 DAY) WHERE BusinessID = ?`,
-        [ownBusinessId]
+        `UPDATE customerSubscription SET endDate = ? WHERE subscriptionId = ?`,
+        [originalEnd, subs[0].subscriptionId]
       );
     }
   });

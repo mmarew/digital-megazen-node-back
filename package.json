@@ -9,6 +9,7 @@
     "dev": "nodemon index.js",
     "test": "node E2ETests/runner.js",
     "db:reset": "node Scripts/resetDb.js",
+    "roles:grant": "node Scripts/grantRole.js",
     "backup": "node Scripts/backupDb.js"
   },
   "keywords": [],

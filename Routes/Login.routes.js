@@ -4,6 +4,7 @@ const Router = express.Router();
 const loginController = require("../Controllers/login.controllers");
 const { authMiddleware } = require("../middleware/Auth");
 const { validator } = require("../middleware/Validator");
+const Config = require("../Config/app.config");
 const {
   login,
   verifyLogin,
@@ -12,9 +13,12 @@ const {
   updateChangeInpassword,
 } = require("../Validations/Login.schema");
 
+const skipInTestMode = () => Config.TEST.OTP_ENABLED || Config.TEST.PASSWORD_ENABLED;
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 50,
+  skip: skipInTestMode,
   standardHeaders: true,
   legacyHeaders: false,
   message: { Message: "Error", Error: "Too many attempts. Try again later." },
@@ -23,6 +27,7 @@ const loginLimiter = rateLimit({
 const resetLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
+  skip: skipInTestMode,
   standardHeaders: true,
   legacyHeaders: false,
   message: { Message: "Error", Error: "Too many attempts. Try again later." },

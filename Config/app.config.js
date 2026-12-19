@@ -39,6 +39,16 @@ const Config = {
   ALLOWED_WS_CLIENTS: allowedWsClients,
   PASSWORD_RESET_TTL_MINUTES: Number(process.env.PASSWORD_RESET_TTL_MINUTES) || 10,
   PASSWORD_RESET_MAX_ATTEMPTS: Number(process.env.PASSWORD_RESET_MAX_ATTEMPTS) || 5,
+  SANTIMPAY: {
+    MERCHANT_ID: process.env.SANTIMPAY_MERCHANT_ID || "",
+    PRIVATE_KEY: process.env.SANTIMPAY_PRIVATE_KEY || "",
+    WEBHOOK_PUBLIC_KEY: process.env.SANTIMPAY_WEBHOOK_PUBLIC_KEY || "",
+    BASE_URL: process.env.SANTIMPAY_BASE_URL || "",
+    WEBHOOK_URL: process.env.SANTIMPAY_WEBHOOK_URL || "",
+    SUCCESS_REDIRECT_URL: process.env.SANTIMPAY_SUCCESS_REDIRECT_URL || "",
+    FAILURE_REDIRECT_URL: process.env.SANTIMPAY_FAILURE_REDIRECT_URL || "",
+    CANCEL_REDIRECT_URL: process.env.SANTIMPAY_CANCEL_REDIRECT_URL || "",
+  },
   TEST: {
     OTP_ENABLED: testOtpEnabled,
     OTP: testOtp,
@@ -64,6 +74,16 @@ const assertProductionSafety = () => {
   }
   if (!process.env.SENT_API_KEY || !process.env.SENT_PROJECT_ID) {
     errors.push("SENT_API_KEY and SENT_PROJECT_ID must be set in production.");
+  }
+  if (
+    !Config.SANTIMPAY.MERCHANT_ID ||
+    !Config.SANTIMPAY.PRIVATE_KEY ||
+    !Config.SANTIMPAY.WEBHOOK_URL ||
+    !Config.SANTIMPAY.SUCCESS_REDIRECT_URL ||
+    !Config.SANTIMPAY.FAILURE_REDIRECT_URL ||
+    !Config.SANTIMPAY.CANCEL_REDIRECT_URL
+  ) {
+    errors.push("SantimPay merchant id, private key, webhook URL, and redirect URLs must be set in production.");
   }
   const hasLocalOrigin = Config.ALLOWED_CLIENTS.some((origin) =>
     /localhost|127\.0\.0\.1/i.test(origin)

@@ -29,6 +29,8 @@ let createBasicTables = async () => {
     for (const statement of schemaStatements()) {
       await pool.query(statement);
     }
+    const { seedPlans } = require("./Scripts/seedPlans");
+    await seedPlans();
   } catch (error) {
     console.error("Error creating database tables:", error);
     throw error;
@@ -42,18 +44,19 @@ const createBusiness = async ({
   source,
   plan = "trial",
   planExpiresAt = null,
+  executor = pool,
 }) => {
   try {
     const cleanBusinessName = businessName.replace(/[^A-Za-z0-9_]/g, "");
     let newBusinessName = cleanBusinessName;
 
-    const selectQuery = `SELECT * FROM Business WHERE uniqueBusinessName = ?`;
+    const selectQuery = `SELECT BusinessID FROM Business WHERE uniqueBusinessName = ?`;
     const insertQuery = `INSERT INTO Business (businessName, uniqueBusinessName, ownerId, createdDate, plan, planExpiresAt) VALUES (?, ?, ?, ?, ?, ?)`;
 
     const registerMainBusinessName = async (nameOfBusiness) => {
-      const [rows] = await pool.query(selectQuery, [nameOfBusiness]);
+      const [rows] = await executor.query(selectQuery, [nameOfBusiness]);
       if (rows.length === 0) {
-        await pool.query(insertQuery, [
+        const [result] = await executor.query(insertQuery, [
           businessName,
           nameOfBusiness,
           ownerId,
@@ -61,18 +64,20 @@ const createBusiness = async ({
           plan,
           planExpiresAt,
         ]);
-        return { Message: "Success", data: "Business Created" };
+        return result.insertId;
       }
       const { BusinessID } = rows[0];
       newBusinessName = `${cleanBusinessName}_${BusinessID}`;
       return registerMainBusinessName(newBusinessName);
     };
 
-    await registerMainBusinessName(newBusinessName);
+    const businessId = await registerMainBusinessName(newBusinessName);
 
     return {
       Message: "Success",
       data: "Business created successfully",
+      BusinessID: businessId,
+      uniqueBusinessName: newBusinessName,
     };
   } catch (error) {
     console.error("createBusiness error:", error);
@@ -85,54 +90,68 @@ const insertIntoUserTable = async ({
   registerPhone,
   registerPassword,
 }) => {
+  const { ROLES } = require("./Config/roles");
+  const conn = await pool.getConnection();
   try {
-    const checkQuery = `SELECT * FROM usersTable WHERE phoneNumber = ?`;
-    const [rows] = await pool.query(checkQuery, [registerPhone]);
-
+    await conn.beginTransaction();
+    const [rows] = await conn.query(
+      `SELECT userId FROM usersTable WHERE phoneNumber = ? LIMIT 1`,
+      [registerPhone]
+    );
     if (rows.length > 0) {
-      return {
-        Error: "This phone number is registered before.",
-        Message: "Error",
-      };
+      await conn.rollback();
+      return { Error: "This phone number is registered before.", Message: "Error" };
     }
 
     const uniqueId = uuidv4();
-    const salt = bcrypt.genSaltSync();
-    const encryptedPassword = bcrypt.hashSync(registerPassword, salt);
-    const insertQuery = `INSERT INTO usersTable (uniqueId, employeeName, phoneNumber) VALUES (?, ?, ?)`;
-    const [result] = await pool.query(insertQuery, [
-      uniqueId,
-      fullName,
-      registerPhone,
-    ]);
+    const encryptedPassword = bcrypt.hashSync(registerPassword, bcrypt.genSaltSync());
+    const [result] = await conn.query(
+      `INSERT INTO usersTable (uniqueId, employeeName, phoneNumber) VALUES (?, ?, ?)`,
+      [uniqueId, fullName, registerPhone]
+    );
     if (result.affectedRows <= 0) {
-      return {
-        Message: "Error",
-        Error: "Data is not inserted successfully.",
-      };
+      await conn.rollback();
+      return { Message: "Error", Error: "Data is not inserted successfully." };
     }
-
     const insertedId = result.insertId;
-    const token = JWT.sign({ userID: insertedId }, process.env.tokenKey);
-    const [credentialRows] = await pool.query(
+    await conn.query(
       `INSERT INTO userCredential (userId, uniqueId, password) VALUES (?, ?, ?)`,
       [insertedId, uniqueId, encryptedPassword]
     );
-    if (credentialRows.affectedRows > 0) {
-      return {
-        Message: "Success",
-        data: "Data is inserted successfully.",
-        token,
-      };
+
+    // New signups get one active customer role and one history row.
+    const [roleRows] = await conn.query(
+      `SELECT roleId, roleUniqueId FROM roles WHERE roleId = ? LIMIT 1`,
+      [ROLES.CUSTOMER.roleId]
+    );
+    if (roleRows.length === 0) {
+      throw new Error("Customer role is missing. Run the schema seed.");
     }
-    await pool.query(`DELETE FROM usersTable WHERE userId = ?`, [insertedId]);
-    return {
-      Message: "Error",
-      Error: "Data is not inserted successfully.",
-    };
+    const userRoleUniqueId = uuidv4();
+    const [roleInsert] = await conn.query(
+      `INSERT INTO userRoles
+        (userRoleUniqueId, userId, roleId, status, statusReason, createdBy, updatedBy, createdAt, updatedAt)
+       VALUES (?, ?, ?, 'active', NULL, NULL, NULL, NOW(), NOW())`,
+      [userRoleUniqueId, insertedId, roleRows[0].roleId]
+    );
+    await conn.query(
+      `INSERT INTO userRoleStatusHistory
+        (historyUniqueId, userRoleId, userRoleUniqueId, userId, userUniqueId, roleId, roleUniqueId,
+         oldStatus, newStatus, reason, changedBy, changedByUniqueId, changedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'active', 'signup', NULL, NULL, NOW())`,
+      [uuidv4(), roleInsert.insertId, userRoleUniqueId, insertedId, uniqueId,
+       roleRows[0].roleId, roleRows[0].roleUniqueId]
+    );
+
+    await conn.commit();
+    const token = JWT.sign({ userID: insertedId }, process.env.tokenKey);
+    return { Message: "Success", data: "Data is inserted successfully.", token };
   } catch (error) {
+    await conn.rollback();
     console.error("insertIntoUserTable error:", error);
     return { Message: "Error", Error: "An error occurred." };
+  } finally {
+    conn.release();
   }
 };
 

@@ -1,5 +1,5 @@
 const { pool } = require("../Config/db.config");
-const { getPlan } = require("../Config/plans");
+const { getActiveSubscription, getPlanByCode } = require("../Services/subscription.service");
 
 const countFor = async (limitKey, businessId) => {
   switch (limitKey) {
@@ -42,13 +42,13 @@ const countFor = async (limitKey, businessId) => {
 const limitFor = (limitKey, plan) => {
   switch (limitKey) {
     case "products":
-      return plan.maxProducts;
+      return Number(plan.maxProducts);
     case "employees":
-      return plan.maxEmployees;
+      return Number(plan.maxEmployees);
     case "sales":
-      return plan.maxSalesPerMonth;
+      return Number(plan.maxSalesPerMonth);
     case "purchases":
-      return plan.maxPurchasesPerMonth;
+      return Number(plan.maxPurchasesPerMonth);
     default:
       return Number.MAX_SAFE_INTEGER;
   }
@@ -60,25 +60,25 @@ const limitFor = (limitKey, plan) => {
 const enforcePlanLimit = (limitKey) => async (req, res, next) => {
   try {
     const [rows] = await pool.query(
-      `SELECT plan, planExpiresAt FROM Business WHERE BusinessID = ? LIMIT 1`,
+      `SELECT ownerId FROM Business WHERE BusinessID = ? LIMIT 1`,
       [req.businessId]
     );
     if (rows.length === 0) {
       return res.status(403).json({ error: "You do not have access to this business." });
     }
-    const { plan: planName, planExpiresAt } = rows[0];
-    if (planName === "trial" && planExpiresAt && new Date(planExpiresAt) < new Date()) {
+    const activeSub = await getActiveSubscription(pool, rows[0].ownerId);
+    if (!activeSub) {
       return res.status(402).json({
-        error: "Your trial has ended. Choose a plan to continue adding data.",
-        code: "TRIAL_EXPIRED",
+        error: "Your subscription has ended. Buy a plan to continue adding data.",
+        code: "SUBSCRIPTION_REQUIRED",
       });
     }
-    const plan = getPlan(planName);
+    const plan = (await getPlanByCode(pool, activeSub.planCode)) || activeSub;
     const used = await countFor(limitKey, req.businessId);
     const limit = limitFor(limitKey, plan);
     if (used >= limit) {
       return res.status(402).json({
-        error: `Your ${plan.name} plan limit is reached (${used}/${limit}). Upgrade your plan to add more.`,
+        error: `Your ${plan.planName} plan limit is reached (${used}/${limit}). Upgrade your plan to add more.`,
         code: "PLAN_LIMIT_REACHED",
       });
     }

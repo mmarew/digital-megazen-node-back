@@ -12,7 +12,7 @@ const DEFAULT_TIMEOUT_MS = 15000;
 const api = async (
   method,
   path,
-  { token, body, query, form, expectStatus } = {}
+  { token, body, query, form, headers: extraHeaders, expectStatus } = {}
 ) => {
   const url = new URL(path, backendURL);
   if (query) {
@@ -23,7 +23,7 @@ const api = async (
 
   const methodUpper = method.toUpperCase();
   let payload;
-  const headers = {};
+  const headers = { ...(extraHeaders || {}) };
   if (form) {
     payload = form; // native FormData -> fetch sets multipart boundary
   } else if (methodUpper === "GET") {
