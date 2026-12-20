@@ -14,6 +14,23 @@ let getBusiness = async (req, res) => {
     res.status(500).json({ error: "Internal Server Error" });
   }
 };
+let openBusiness = async (req, res) => {
+  const userID = req.userID || req.body?.userID;
+  const businessUUID = req.query?.businessuuid;
+  if (!userID || !businessUUID) {
+    return res.status(400).json({ error: "Bad Request" });
+  }
+  try {
+    const result = await businessService.getBusinessByUUID(businessUUID, userID);
+    if (!result) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+};
+
 let deleteBusiness = async (req, res) => {
   try {
     let result = await businessService.deleteBusiness(req.body);
@@ -43,6 +60,7 @@ module.exports = {
   removeEmployeersBusinessController,
   createBusiness,
   getBusiness,
+  openBusiness,
   deleteBusiness,
   updateBusinessName,
 };

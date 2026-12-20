@@ -57,7 +57,18 @@ const runBusinessTests = async () => {
     );
     if (!mine) throw new Error("created business not found in myBusiness");
     business.businessId = mine.BusinessID;
+    business.businessUUID = mine.businessUUID;
     business.uniqueBusinessName = mine.uniqueBusinessName;
+  });
+
+  await check("openBusiness — uuid resolves to owned business", async () => {
+    const res = await api("GET", "/business/open", {
+      token: owner.token,
+      query: { businessuuid: business.businessUUID },
+    });
+    assertEq(res.status, 200, "status");
+    assertEq(res.data.businessId, business.businessId, "businessId");
+    assertEq(res.data.openedBusiness, "myBusiness", "openedBusiness");
   });
 
   await check("updateBusinessName — renames the business", async () => {

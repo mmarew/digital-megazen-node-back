@@ -118,6 +118,52 @@ let getBusiness = async (userID) => {
     return { error: "Invalid token" };
   }
 };
+// Resolves a public business UUID to the internal business context, but only
+// if the authenticated user owns the business or is an employee of it. The
+// numeric BusinessID is returned here (not in the URL) for legacy API calls.
+let getBusinessByUUID = async (businessUUID, userID) => {
+  try {
+    const [owned] = await pool.query(
+      `SELECT BusinessID, businessUUID, BusinessName, ownerId, 'myBusiness' AS openedBusiness
+       FROM Business WHERE businessUUID = ? AND ownerId = ? LIMIT 1`,
+      [businessUUID, userID]
+    );
+    if (owned.length > 0) {
+      const row = owned[0];
+      return {
+        businessId: row.BusinessID,
+        businessUUID: row.businessUUID,
+        businessName: row.BusinessName,
+        businessOwnreId: row.ownerId,
+        openedBusiness: row.openedBusiness,
+      };
+    }
+    const [employed] = await pool.query(
+      `SELECT b.BusinessID, b.businessUUID, b.BusinessName, b.ownerId,
+              e.employeeRole, 'employersBusiness' AS openedBusiness
+       FROM employeeTable e
+       INNER JOIN Business b ON b.BusinessID = e.BusinessIDEmployee
+       WHERE b.businessUUID = ? AND e.userIdInEmployee = ? LIMIT 1`,
+      [businessUUID, userID]
+    );
+    if (employed.length > 0) {
+      const row = employed[0];
+      return {
+        businessId: row.BusinessID,
+        businessUUID: row.businessUUID,
+        businessName: row.BusinessName,
+        businessOwnreId: row.ownerId,
+        employeeRole: row.employeeRole,
+        openedBusiness: row.openedBusiness,
+      };
+    }
+    return null;
+  } catch (err) {
+    console.error("getBusinessByUUID error:", err);
+    return null;
+  }
+};
+
 let updateBusinessName = async (body) => {
   let { businessname, targetBusinessId, userID } = body;
   try {
@@ -171,6 +217,7 @@ module.exports = {
   removeEmployeersBusiness,
   createBusiness,
   getBusiness,
+  getBusinessByUUID,
   deleteBusiness,
   updateBusinessName,
 };

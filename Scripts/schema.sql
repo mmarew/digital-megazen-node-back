@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS userCredential (
 
 CREATE TABLE IF NOT EXISTS Business (
   BusinessID INT NOT NULL AUTO_INCREMENT,
+  businessUUID CHAR(36) NULL,
   BusinessName VARCHAR(500) NOT NULL,
   uniqueBusinessName VARCHAR(500) NOT NULL,
   createdDate DATETIME NULL,
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS Business (
   plan VARCHAR(30) NOT NULL DEFAULT 'trial',
   planExpiresAt DATETIME NULL,
   PRIMARY KEY (BusinessID),
+  UNIQUE KEY uniq_business_uuid (businessUUID),
   UNIQUE KEY uniq_business_uniqueName (uniqueBusinessName),
   KEY idx_business_owner (ownerId),
   CONSTRAINT fk_business_owner FOREIGN KEY (ownerId) REFERENCES usersTable(userId)

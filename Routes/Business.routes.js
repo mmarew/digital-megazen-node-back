@@ -11,6 +11,7 @@ const { validator } = require("../middleware/Validator");
 const {
   createBusiness,
   getBusiness,
+  openBusiness,
   deleteBusiness,
   updateBusinessName,
   removeEmployeersBusiness,
@@ -19,6 +20,7 @@ const {
 let {
   createBusiness: createBusinessController,
   getBusiness: getBusinessController,
+  openBusiness: openBusinessController,
   deleteBusiness: deleteBusinessController,
   updateBusinessName: updateBusinessNameController,
   removeEmployeersBusinessController,
@@ -38,6 +40,13 @@ Router.get(
   requireCustomer,
   validator(getBusiness, "query"),
   getBusinessController
+);
+Router.get(
+  "/business/open",
+  authMiddleware,
+  requireCustomer,
+  validator(openBusiness, "query"),
+  openBusinessController
 );
 Router.post(
   "/business/deleteBusines",

@@ -1,4 +1,4 @@
-const { Joi, id } = require("./shared.schema");
+const { Joi, id, uuid } = require("./shared.schema");
 
 const createBusiness = Joi.object({
   businessName: Joi.string().trim().min(1).max(200).required(),
@@ -6,6 +6,10 @@ const createBusiness = Joi.object({
 });
 
 const getBusiness = Joi.object({});
+
+const openBusiness = Joi.object({
+  businessuuid: uuid().required(),
+});
 
 const deleteBusiness = Joi.object({
   businessId: id().required(),
@@ -25,6 +29,7 @@ const removeEmployeersBusiness = Joi.object({
 module.exports = {
   createBusiness,
   getBusiness,
+  openBusiness,
   deleteBusiness,
   updateBusinessName,
   removeEmployeersBusiness,

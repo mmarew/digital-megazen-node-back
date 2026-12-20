@@ -23,12 +23,47 @@ const schemaStatements = () => {
     .filter(Boolean);
 };
 
+// Existing databases were created before businessUUID existed. Add it and
+// backfill every business so old data is addressable by uuid as well.
+const ensureBusinessUuidColumn = async () => {
+  const [columns] = await pool.query(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Business'
+       AND COLUMN_NAME = 'businessUUID'`
+  );
+  if (columns.length === 0) {
+    await pool.query(
+      `ALTER TABLE Business ADD COLUMN businessUUID CHAR(36) NULL AFTER BusinessID`
+    );
+  }
+  const [rows] = await pool.query(
+    `SELECT BusinessID FROM Business WHERE businessUUID IS NULL OR businessUUID = ''`
+  );
+  for (const row of rows) {
+    await pool.query(`UPDATE Business SET businessUUID = ? WHERE BusinessID = ?`, [
+      uuidv4(),
+      row.BusinessID,
+    ]);
+  }
+  const [indexes] = await pool.query(
+    `SELECT 1 FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Business'
+       AND INDEX_NAME = 'uniq_business_uuid' LIMIT 1`
+  );
+  if (indexes.length === 0) {
+    await pool.query(
+      `ALTER TABLE Business ADD UNIQUE KEY uniq_business_uuid (businessUUID)`
+    );
+  }
+};
+
 let createBasicTables = async () => {
   try {
     await ensureDatabase();
     for (const statement of schemaStatements()) {
       await pool.query(statement);
     }
+    await ensureBusinessUuidColumn();
     const { seedPlans } = require("./Scripts/seedPlans");
     await seedPlans();
   } catch (error) {
@@ -51,14 +86,16 @@ const createBusiness = async ({
     let newBusinessName = cleanBusinessName;
 
     const selectQuery = `SELECT BusinessID FROM Business WHERE uniqueBusinessName = ?`;
-    const insertQuery = `INSERT INTO Business (businessName, uniqueBusinessName, ownerId, createdDate, plan, planExpiresAt) VALUES (?, ?, ?, ?, ?, ?)`;
+    const insertQuery = `INSERT INTO Business (businessName, uniqueBusinessName, businessUUID, ownerId, createdDate, plan, planExpiresAt) VALUES (?, ?, ?, ?, ?, ?, ?)`;
 
+    const businessUUID = uuidv4();
     const registerMainBusinessName = async (nameOfBusiness) => {
       const [rows] = await executor.query(selectQuery, [nameOfBusiness]);
       if (rows.length === 0) {
         const [result] = await executor.query(insertQuery, [
           businessName,
           nameOfBusiness,
+          businessUUID,
           ownerId,
           createdDate || new Date(),
           plan,
@@ -77,6 +114,7 @@ const createBusiness = async ({
       Message: "Success",
       data: "Business created successfully",
       BusinessID: businessId,
+      businessUUID,
       uniqueBusinessName: newBusinessName,
     };
   } catch (error) {

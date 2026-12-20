@@ -31,6 +31,7 @@ const business = {
   businessName: `megazen_e2e_${runId}`,
   renamedBusinessName: `megazen_e2e_renamed_${runId}`,
   businessId: null,
+  businessUUID: null,
   uniqueBusinessName: null,
 };
 
