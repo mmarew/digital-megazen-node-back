@@ -1,0 +1,106 @@
+{
+  "BuyerDetails": {
+    "City": "0",
+    "Email": "user804346@gmail.com",
+    "HouseNumber": "NEW",
+    "IdNumber": "11122222222222222",
+    "IdType": "KID",
+    "Tin": null,
+    "LegalName": "ABC Trading",
+    "Phone": "0912345678",
+    "Region": "13",
+    "Country": "70",
+    "Zone": "SHA",
+    "Kebele": "03",
+    "VatNumber": null,
+    "Wereda": "574"
+  },
+  "DocumentDetails": {
+    "DocumentNumber": "2",
+    "Date": "25-12-2026T08:45:00",
+    "Type": "INV"
+  },
+  "ItemList": [
+    {
+      "LineNumber": 1,
+      "ItemCode": "1111",
+      "ProductDescription": "string",
+      "NatureOfSupplies": "goods",
+      "Unit": "PCS",
+      "Quantity": 1,
+      "UnitPrice": 1000,
+      "Discount": 0,
+      "PreTaxValue": 1000,
+      "ExciseTaxValue": null,
+      "Taxes": [
+        {
+          "TaxCode": "VAT15",
+          "Amount": 150
+        }
+      ],
+      "TaxAmount": 150,
+      "TotalLineAmount": 1150,
+      "HarmonizationCode": null
+    },
+    {
+      "LineNumber": 2,
+      "ItemCode": "1111",
+      "ProductDescription": "Phone",
+      "NatureOfSupplies": "goods",
+      "Unit": "PCS",
+      "Quantity": 1,
+      "UnitPrice": 10000,
+      "Discount": 0,
+      "PreTaxValue": 10000,
+      "ExciseTaxValue": null,
+      "Taxes": [
+        {
+          "TaxCode": "VAT15",
+          "Amount": 1500
+        }
+      ],
+      "TaxAmount": 1500,
+      "TotalLineAmount": 11500,
+      "HarmonizationCode": null
+    }
+  ],
+  "PaymentDetails": {
+    "Mode": "CASH",
+    "PaymentTerm": "IMMIDIATE"
+  },
+  "ReferenceDetails": {
+    "PreviousIrn": "83a3bec3e6e149d6646161b36b36a961ad63e7eeb9d8d5acd6d195a6d4423ef8",
+    "RelatedDocument": null
+  },
+  "SellerDetails": {
+    "City": "101",
+    "Email": "mmarew@gmail.com",
+    "HouseNumber": null,
+    "LegalName": "Dybamics Design and development",
+    "Locality": null,
+    "Phone": "+251983222221",
+    "Region": "1",
+    "SubCity": null,
+    "Tin": "0045161562",
+    "VatNumber": "43256663343256663322",
+    "Wereda": "13"
+  },
+  "SourceSystem": {
+    "CashierName": "AAA",
+    "InvoiceCounter": 2,
+    "SalesPersonName": "AAA",
+    "SystemNumber": "2DFD8EEF58",
+    "SystemType": "POS"
+  },
+  "TransactionType": "B2C",
+  "ValueDetails": {
+    "Discount": null,
+    "ExciseValue": 0,
+    "IncomeWithholdValue": 0,
+    "TaxValue": 1650,
+    "TotalValue": 12650,
+    "TransactionWithholdValue": 0,
+    "InvoiceCurrency": "ETB"
+  },
+  "Version": "2"
+}

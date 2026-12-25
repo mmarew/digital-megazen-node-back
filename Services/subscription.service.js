@@ -95,17 +95,15 @@ const createTrialForFirstBusiness = async (conn, customerId, purchasedBy) => {
   );
   if (!pricing) throw new AppError("Trial pricing is not configured.", AppError.INTERNAL_SERVER_ERROR);
   const subscriptionUniqueId = uuidv4();
-  // Start one second in the past so MySQL DATETIME rounding never stores a
-  // startDate in the future and blocks the new trial immediately.
-  const start = new Date(Date.now() - 1000);
-  const end = new Date(start.getTime() + Number(pricing.durationDays) * 86400000);
+  // Use MySQL NOW() so client/server clock skew never puts startDate in the future.
+  const durationDays = Number(pricing.durationDays);
   await conn.query(
     `INSERT INTO customerSubscription
       (subscriptionUniqueId, customerId, pricingId, planCode, planName, pricePaid,
        currency, durationDays, startDate, endDate, status, purchasedBy, createdAt, updatedAt)
-     VALUES (?,?,?,?,?,0,?,?,?,?,'active',?,NOW(),NOW())`,
+     VALUES (?,?,?,?,?,0,?,?,NOW(),DATE_ADD(NOW(), INTERVAL ? DAY),'active',?,NOW(),NOW())`,
     [subscriptionUniqueId, customerId, pricing.pricingId, plan.planCode, plan.planName,
-     pricing.currency, pricing.durationDays, start, end, purchasedBy]
+     pricing.currency, durationDays, durationDays, purchasedBy]
   );
   await syncBusinessPlan(conn, customerId);
   return subscriptionUniqueId;
@@ -232,27 +230,25 @@ const buySubscription = async (userId, body) => {
        ORDER BY endDate DESC LIMIT 1 FOR UPDATE`,
       [userId]
     );
-    let startDate;
-    if (trial) {
-      startDate = new Date(new Date(trial.endDate).getTime() + 86400000);
-    } else {
-      // Avoid DATETIME rounding into the future; the plan must be active now.
-      startDate = new Date(Date.now() - 1000);
-    }
-    const endDate = new Date(startDate.getTime() + Number(pricing.durationDays) * 86400000);
+    const durationDays = Number(pricing.durationDays);
     const price = Number(pricing.price);
     if (Math.round(currentBalance * 100) < Math.round(price * 100)) {
       throw new AppError({ message: "Not enough balance.", code: "INSUFFICIENT_BALANCE" }, 402);
     }
 
     const subscriptionUniqueId = uuidv4();
+    const startExpr = trial ? "DATE_ADD(?, INTERVAL 1 DAY)" : "NOW()";
+    const endExpr = trial ? "DATE_ADD(?, INTERVAL ? DAY)" : "DATE_ADD(NOW(), INTERVAL ? DAY)";
+    const dateParams = trial
+      ? [trial.endDate, trial.endDate, durationDays + 1]
+      : [durationDays];
     await conn.query(
       `INSERT INTO customerSubscription
         (subscriptionUniqueId, customerId, pricingId, planCode, planName, pricePaid,
          currency, durationDays, startDate, endDate, status, purchasedBy, createdAt, updatedAt)
-       VALUES (?,?,?,?,?,?,?,?,?,?,'active',?,NOW(),NOW())`,
+       VALUES (?,?,?,?,?,?,?,?,${startExpr},${endExpr},'active',?,NOW(),NOW())`,
       [subscriptionUniqueId, userId, pricing.pricingId, pricing.planCode, pricing.planName,
-       price, pricing.currency, pricing.durationDays, startDate, endDate, userId]
+       price, pricing.currency, durationDays, ...dateParams, userId]
     );
     const entry = await appendLedger(conn, {
       customerId: userId,
@@ -262,7 +258,7 @@ const buySubscription = async (userId, body) => {
       note: `${pricing.planName} (${pricing.durationDays} days)`,
       createdBy: userId,
     });
-    if (startDate.getTime() <= Date.now()) {
+    if (!trial) {
       await syncBusinessPlan(conn, userId);
     }
     await conn.commit();
