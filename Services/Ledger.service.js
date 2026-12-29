@@ -29,8 +29,8 @@ const insertSale = async (db, data) => {
     `INSERT INTO salesTransaction
       (saleId, businessId, ProductId, mainProductId, registeredBy, registeredTimeDaily,
        cashQty, creditQty, brokenQty, unitPrice, salesTypeValues, creditPaymentDate,
-       Description, itemDetailInfo, attachedFilesName)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       Description, itemDetailInfo, attachedFilesName, invoiceId, discount, taxAmount, taxBreakdown)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       saleId,
       data.businessId,
@@ -47,6 +47,10 @@ const insertSale = async (db, data) => {
       data.Description ?? null,
       data.itemDetailInfo ?? null,
       data.attachedFilesName ?? null,
+      data.invoiceId ?? null,
+      asNumber(data.discount),
+      asNumber(data.taxAmount),
+      data.taxBreakdown ? JSON.stringify(data.taxBreakdown) : null,
     ]
   );
   await syncSaleBalance(db, saleId);

@@ -227,6 +227,18 @@ const SALE_EDITABLE = [
   "attachedFilesName",
 ];
 
+const ensureSaleEditable = async (conn, sale) => {
+  if (!sale?.invoiceId) return null;
+  const [invRows] = await conn.query(
+    `SELECT status FROM eirms_invoices WHERE invoiceId = ? LIMIT 1`,
+    [sale.invoiceId]
+  );
+  if (invRows.length > 0 && invRows[0].status === "A") {
+    return "Cannot modify or delete a fiscalized MOR invoice sale. Cancel the EIRMS invoice or issue a Credit Note instead.";
+  }
+  return null;
+};
+
 const updateSale = async (id, businessId, data) => {
   const conn = await pool.getConnection();
   try {
@@ -238,6 +250,11 @@ const updateSale = async (id, businessId, data) => {
     if (existing.length === 0) {
       await conn.rollback();
       return { Message: "Error", Error: "sale not found" };
+    }
+    const fiscalError = await ensureSaleEditable(conn, existing[0]);
+    if (fiscalError) {
+      await conn.rollback();
+      return { Message: "Error", Error: fiscalError };
     }
     const nextProductId = data.ProductId ?? existing[0].ProductId;
     const nextMainProductId =
@@ -292,6 +309,11 @@ const deleteSale = async (id, businessId, deletedBy = null) => {
     if (existing.length === 0) {
       await conn.rollback();
       return { Message: "Error", Error: "sale not found" };
+    }
+    const fiscalError = await ensureSaleEditable(conn, existing[0]);
+    if (fiscalError) {
+      await conn.rollback();
+      return { Message: "Error", Error: fiscalError };
     }
     const [balanceRows] = await conn.query(
       `SELECT * FROM productBalance WHERE sourceId = ? AND sourceType IN ('sale','broken')`,

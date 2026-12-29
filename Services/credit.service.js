@@ -177,7 +177,25 @@ let confirmPayments = async (body) => {
       ]
     );
     if (response.affectedRows > 0) {
-      return { Message: "Success", data: "SUCCESS" };
+      let eirmsReceipt = null;
+      if (sale.invoiceId) {
+        try {
+          const eirmsService = require("./eirms.service");
+          eirmsReceipt = await eirmsService.tryIssueCreditCollectionReceipt({
+            businessId,
+            userId: userID,
+            invoiceId: sale.invoiceId,
+            collectedAmount: collected,
+            remainingAfter: Math.max(0, Number((remaining - collected).toFixed(2))),
+            paymentDate: creditPaymentDate,
+            isFull: collected === remaining,
+          });
+        } catch (eirmsErr) {
+          console.error("EIRMS credit receipt hook failed:", eirmsErr.message);
+          eirmsReceipt = { status: "ERROR", error: eirmsErr.message };
+        }
+      }
+      return { Message: "Success", data: "SUCCESS", ...(eirmsReceipt ? { eirmsReceipt } : {}) };
     }
     return { Message: "Error", Error: "Unable to save payment" };
   } catch (error) {

@@ -57,6 +57,43 @@ const ensureBusinessUuidColumn = async () => {
   }
 };
 
+const ensureColumn = async (tableName, columnName, definition) => {
+  const [columns] = await pool.query(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [tableName, columnName]
+  );
+  if (columns.length === 0) {
+    await pool.query(`ALTER TABLE \`${tableName}\` ADD COLUMN ${definition}`);
+  }
+};
+
+// Existing databases may predate EIRMS fiscal columns on products and sales.
+const ensureEirmsColumns = async () => {
+  const columns = [
+    ["products", "itemCode", "itemCode VARCHAR(15) NULL"],
+    ["products", "natureOfSupplies", "natureOfSupplies ENUM('goods','services') NOT NULL DEFAULT 'goods'"],
+    ["products", "unit", "unit VARCHAR(8) NOT NULL DEFAULT 'PCS'"],
+    ["products", "harmonizationCode", "harmonizationCode VARCHAR(8) NULL"],
+    ["products", "taxCodes", "taxCodes VARCHAR(100) NOT NULL DEFAULT 'VAT15'"],
+    ["salesTransaction", "invoiceId", "invoiceId INT NULL"],
+    ["salesTransaction", "discount", "discount DECIMAL(14,2) NOT NULL DEFAULT 0.00"],
+    ["salesTransaction", "taxAmount", "taxAmount DECIMAL(14,2) NOT NULL DEFAULT 0.00"],
+    ["salesTransaction", "taxBreakdown", "taxBreakdown LONGTEXT NULL"],
+  ];
+  for (const [table, col, def] of columns) {
+    await ensureColumn(table, col, def);
+  }
+  const [indexes] = await pool.query(
+    `SELECT 1 FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salesTransaction'
+       AND INDEX_NAME = 'idx_sales_invoice' LIMIT 1`
+  );
+  if (indexes.length === 0) {
+    await pool.query(`ALTER TABLE salesTransaction ADD KEY idx_sales_invoice (invoiceId)`);
+  }
+};
+
 let createBasicTables = async () => {
   try {
     await ensureDatabase();
@@ -64,6 +101,7 @@ let createBasicTables = async () => {
       await pool.query(statement);
     }
     await ensureBusinessUuidColumn();
+    await ensureEirmsColumns();
     const { seedPlans } = require("./Scripts/seedPlans");
     await seedPlans();
   } catch (error) {

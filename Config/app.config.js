@@ -56,6 +56,11 @@ const Config = {
     FAILURE_REDIRECT_URL: process.env.SANTIMPAY_FAILURE_REDIRECT_URL || "",
     CANCEL_REDIRECT_URL: process.env.SANTIMPAY_CANCEL_REDIRECT_URL || "",
   },
+  EIRMS: {
+    BASE_URL: (process.env.MOR_BASE_URL || "https://core.mor.gov.et").replace(/\/+$/, ""),
+    TIMEOUT_MS: Number(process.env.MOR_TIMEOUT_MS) || 30000,
+    MASTER_KEY: process.env.EIRMS_MASTER_KEY || "",
+  },
   TEST: {
     OTP_ENABLED: testOtpEnabled,
     OTP: testOtp,

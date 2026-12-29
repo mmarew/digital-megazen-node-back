@@ -16,7 +16,9 @@ const Ledger = require("./Ledger.routes.js");
 const Archive = require("./Archive.routes.js");
 const Roles = require("./Role.routes.js");
 const Billing = require("./Billing.routes.js");
+const Eirms = require("./Eirms.routes.js");
 
+Router.use(Eirms);
 Router.use(Roles);
 Router.use(Billing);
 Router.use(Ledger);
