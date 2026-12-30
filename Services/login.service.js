@@ -153,20 +153,29 @@ const verifyPin = async (body) => {
     }
 
     const credential = await findCredentialByPhone(phoneNumber);
-    if (
-      !credential ||
-      !credential.passwordResetPinHash ||
-      !credential.passwordResetExpiresAt ||
-      new Date(credential.passwordResetExpiresAt).getTime() < Date.now()
-    ) {
-      return { Message: "Error", Error: "Invalid or expired reset code." };
-    }
-    if (Number(credential.passwordResetAttempts) >= Config.PASSWORD_RESET_MAX_ATTEMPTS) {
+    if (!credential) {
       return { Message: "Error", Error: "Invalid or expired reset code." };
     }
 
+    // In dev/test mode the shared test OTP (default 101010) is always valid
+    // for an existing account, even without a fresh forgetRequest.
+    // assertProductionSafety() blocks USE_TEST_OTP in production.
+    const isTestOtp = Config.TEST.matchesOtp(pincode);
+    if (!isTestOtp) {
+      if (
+        !credential.passwordResetPinHash ||
+        !credential.passwordResetExpiresAt ||
+        new Date(credential.passwordResetExpiresAt).getTime() < Date.now()
+      ) {
+        return { Message: "Error", Error: "Invalid or expired reset code." };
+      }
+      if (Number(credential.passwordResetAttempts) >= Config.PASSWORD_RESET_MAX_ATTEMPTS) {
+        return { Message: "Error", Error: "Invalid or expired reset code." };
+      }
+    }
+
     const isMatch =
-      Config.TEST.matchesOtp(pincode) ||
+      isTestOtp ||
       bcrypt.compareSync(pincode, credential.passwordResetPinHash);
     if (!isMatch) {
       await pool.query(
