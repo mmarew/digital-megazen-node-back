@@ -270,8 +270,10 @@ const resolveReceiptRequest = ({
       PaymentCoverage: isFull ? "FULL" : "PARTIAL",
       InvoicePaidAmount: Number(collectedAmount),
       DiscountAmount: null,
-      RemainingAmount: isFull ? null : Number(remainingAfter ?? 0),
-      TotalAmount: Number(collectedAmount),
+      RemainingAmount: isFull
+        ? null
+        : Number(remainingAfter ?? Math.max(0, Number(invoice.totalValue || 0) - Number(collectedAmount))),
+      TotalAmount: Number(invoice.totalValue || collectedAmount),
     },
   ],
   TransactionDetails: {
@@ -359,7 +361,17 @@ const submitSalesReceiptInternal = async ({
   });
 
   try {
-    const res = await postMorSigned(cfg, "/v1/receipt/sales", morReq);
+    let res = await postMorSigned(cfg, "/v1/receipt/sales", morReq);
+    // MOR occasionally needs a brief moment after /v2/register before /v1/receipt/sales sees the IRN
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const hasUnknownIrn =
+        Array.isArray(res.json?.body?.unknownIrn) && res.json.body.unknownIrn.length > 0;
+      const errText = JSON.stringify(res.json || "");
+      if (res.ok && res.json?.body?.status === "A") break;
+      if (!hasUnknownIrn && !/No matching Eirp record/i.test(errText)) break;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      res = await postMorSigned(cfg, "/v1/receipt/sales", morReq);
+    }
     if (res.ok && res.json?.body?.status === "A") {
       await pool.query(
         `UPDATE eirms_receipts SET rrn = ?, qr = ?, status = 'A', errorDetails = NULL WHERE receiptId = ?`,
@@ -773,6 +785,17 @@ const issueSalesReceipt = async ({ businessId, invoiceId, userId, payload }) => 
       const inv = invRows[0];
       if (inv.status !== "A" || !inv.irn) {
         throw new AppError("Only registered MOR invoices (status A) can receive a sales receipt.");
+      }
+
+      const [[paidSummary]] = await pool.query(
+        `SELECT COALESCE(SUM(collectedAmount), 0) AS paidTotal,
+                COALESCE(MAX(CASE WHEN paymentCoverage = 'FULL' THEN 1 ELSE 0 END), 0) AS hasFull
+         FROM eirms_receipts
+         WHERE invoiceId = ? AND businessId = ? AND status = 'A'`,
+        [invoiceId, businessId]
+      );
+      if (Number(paidSummary?.hasFull) === 1 || Number(paidSummary?.paidTotal || 0) >= Number(inv.totalValue)) {
+        throw new AppError("This invoice already has a completed sales receipt on MOR.");
       }
 
       const collectedAmount = Number(payload.collectedAmount);
