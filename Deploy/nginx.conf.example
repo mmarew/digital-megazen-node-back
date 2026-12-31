@@ -16,11 +16,23 @@ server {
     listen 443 ssl http2;
     server_name your-domain.com;
 
+    server_tokens off;
+
     ssl_certificate     /etc/letsencrypt/live/your-domain.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/your-domain.com/privkey.pem;
 
     # Match the app upload limit (10 MB per file) plus small overhead.
     client_max_body_size 11m;
+
+    # Block hidden dotfiles (.env, .git, etc.) and secret/key/log files.
+    location ~ /\.(?!well-known) {
+        deny all;
+        return 404;
+    }
+    location ~* \.(env|log|sql|bak|key|pem)$ {
+        deny all;
+        return 404;
+    }
 
     # Serve uploaded files directly from the shared upload folder.
     # Must match UPLOAD_DIR in .env.
@@ -28,7 +40,12 @@ server {
         alias /srv/megazen/shared/uploads/;
         access_log off;
         expires 7d;
-        add_header Cache-Control "public";
+        etag off;
+        add_header Cache-Control "public, max-age=604800" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+        add_header Cross-Origin-Resource-Policy "cross-origin" always;
     }
 
     location / {
@@ -39,8 +56,16 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Connection "";
+        proxy_hide_header X-Powered-By;
+        proxy_hide_header Server;
         proxy_connect_timeout 5s;
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
+
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Cache-Control "no-store, no-cache, must-revalidate, private" always;
     }
 }
